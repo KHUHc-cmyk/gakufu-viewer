@@ -15,6 +15,7 @@ const ASSETS = [
   './src/style.css',
   './pdf.html',
   './src/pdf-app.js',
+  './src/pdf-backup.js',
   './src/pdf-ink.js',
   './src/pdf-export.js',
   './src/pdf-metronome.js',

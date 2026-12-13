@@ -6,6 +6,7 @@ import { TOOLS, ERASER, LINK, toPage, fromPage, drawStrokes, addPoint, hitStroke
 import { createMetronome } from './pdf-metronome.js';
 import { buildPdf, exportName, exportPixels } from './pdf-export.js';
 import { findInShelf } from './pdf-shelf.js';
+import { backupName, makeBackup, openBackup, restoreBackup } from './pdf-backup.js';
 import { MAX_SETS, MAX_SONGS, setName, cleanSets, moved, without, neighbor, indexAfterMove, indexAfterRemove, locate, itemId, makeItem, itemRange, rangeText } from './pdf-setlist.js';
 
 const $ = (id) => document.getElementById(id);
@@ -86,6 +87,12 @@ const el = {
   shelfTools: $('shelf-tools'),
   shelfFind: $('shelf-find'),
   shelfOrder: $('shelf-order'),
+  backup: $('backup'),
+  backupMake: $('backup-make'),
+  backupSave: $('backup-save'),
+  backupPick: $('backup-pick'),
+  backupFile: $('backup-file'),
+  backupNote: $('backup-note'),
 };
 
 // pdf.js の部品（ワーカー・文字の対応表・基本のフォント・画像の読み手）は、同梱したものを使う
@@ -649,14 +656,14 @@ function startAuto() {
 
 let saveTimer = 0;
 
-// 前回のページを本棚に書く（めくるたびには書かず、少し待ってから）
-function savePage() {
+// 前回のページを本棚に書く（めくるたびには書かず、少し待ってから）。返り値は、書き終わるのを待つためのもの
+async function savePage() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   const { meta } = state;
   if (!meta || meta.id == null || meta.lastPage === state.pos.page) return;
   meta.lastPage = state.pos.page;
-  store.update(meta.id, { lastPage: meta.lastPage }).catch(() => {});
+  await store.update(meta.id, { lastPage: meta.lastPage }).catch(() => {});
 }
 
 // いま開いている PDF のページは、その場でも控える（本棚に書き終わる前にページを閉じても、続きから開けるように）
@@ -955,7 +962,7 @@ async function renderShelf() {
     items = [];
   }
   el.shelfNote.textContent = keep
-    ? 'PDF は、この端末のブラウザの中だけに保存します（外へは送りません）。「消す」で消えるのは、ここに保存した写しだけです。ブラウザのデータを消すと、本棚も空になります。'
+    ? 'PDF は、この端末のブラウザの中だけに保存します（外へは送りません）。「消す」で消えるのは、ここに保存した写しだけです。ブラウザのデータを消すと、本棚も空になります（「控えを作る・戻す」で備えられます）。'
     : 'この端末では保存できないので、ページを閉じると本棚は空になります。';
   state.shelf = items;
   drawShelf();
@@ -1003,7 +1010,14 @@ function drawShelf() {
 
 function setShelfOpen(open) {
   el.shelf.hidden = !open;
-  if (!open) return;
+  if (!open) {
+    if (!el.backupMake.disabled) { // 作っている・戻している途中なら、知らせを残す
+      dropBackup();
+      el.backupNote.textContent = '';
+      el.backup.open = false;
+    }
+    return;
+  }
   el.shelfFind.value = ''; // 開くたびに、全部を出す
   renderShelf();
 }
@@ -1139,12 +1153,12 @@ el.auto.addEventListener('click', () => {
 
 let notesTimer = 0;
 
-function saveNotesNow() {
+async function saveNotesNow() {
   if (!notesTimer) return;
   clearTimeout(notesTimer);
   notesTimer = 0;
   const { meta } = state;
-  if (meta && meta.id != null) store.saveNotes(meta.id, state.notes).catch(() => {});
+  if (meta && meta.id != null) await store.saveNotes(meta.id, state.notes).catch(() => {});
 }
 
 // 変えたら、少し待ってから保存する（本棚に入っていない PDF は、開いている間だけ覚える）
@@ -1867,17 +1881,16 @@ async function exportPdf() {
   }
 }
 
-async function saveExport() {
-  const file = state.exported;
-  if (!file) return;
+// ファイルを渡す。返り値：渡したら true・共有の画面を閉じただけなら false
+async function giveFile(file) {
   // iPad・iPhone：共有の画面から「"ファイル"に保存」や AirDrop へ。共有できないとき（PC・枠の中など）は、ダウンロードする
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file] });
-      return;
+      return true;
     }
   } catch (err) {
-    if (err && err.name === 'AbortError') return; // 共有の画面を閉じただけ
+    if (err && err.name === 'AbortError') return false; // 共有の画面を閉じただけ
   }
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
@@ -1887,10 +1900,104 @@ async function saveExport() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 
 el.exportPdf.addEventListener('click', exportPdf);
-el.exportSave.addEventListener('click', saveExport);
+el.exportSave.addEventListener('click', () => {
+  if (state.exported) giveFile(state.exported);
+});
+
+// ---------------------------------------------------------------- 本棚の控え
+
+let backupFile = null; // 作った控え（File）。本棚の欄を閉じるまで持つ
+
+function setBackupBusy(busy) {
+  el.backupMake.disabled = busy;
+  el.backupFile.disabled = busy;
+  el.backupPick.classList.toggle('busy', busy);
+}
+
+function dropBackup() {
+  backupFile = null;
+  el.backupSave.hidden = true;
+}
+
+// 開いている PDF の覚え（ページ・しおり・書き込み）を、本棚に書き終えてから始める
+async function flushOpen() {
+  await Promise.all([savePage(), saveNotesNow()]);
+}
+
+const named = (list) => list.map((name) => `「${titleOf(name)}」`).join('');
+
+el.backupMake.addEventListener('click', async () => {
+  dropBackup();
+  setBackupBusy(true);
+  try {
+    await flushOpen();
+    const { blob, count, missing } = await makeBackup(store, {
+      progress: (n, all) => { el.backupNote.textContent = `控えを作っています… ${n} / ${all} 本`; },
+    });
+    if (!count) {
+      el.backupNote.textContent = '本棚が空なので、控えは作りませんでした';
+      return;
+    }
+    backupFile = new File([blob], backupName(), { type: 'application/zip' });
+    el.backupSave.hidden = false;
+    const size = Math.max(1, Math.round(blob.size / 1048576));
+    el.backupNote.textContent = `できました（${count} 本・${size} MB）。「保存する」を押してください${missing.length ? `／読めなかった PDF：${named(missing)}` : ''}`;
+  } catch {
+    el.backupNote.textContent = '控えを作れませんでした（端末の空きが足りないかもしれません）';
+  } finally {
+    setBackupBusy(false);
+  }
+});
+
+el.backupSave.addEventListener('click', async () => {
+  if (backupFile && await giveFile(backupFile)) el.backupNote.textContent = '控えを渡しました。保存先にファイルがあるか、確かめてください';
+});
+
+function restoredText(r) {
+  const out = [];
+  if (r.added) out.push(`PDF を ${r.added} 本戻しました`);
+  if (r.filled) out.push(`本棚にあった ${r.filled} 本に、書き込みなどを足しました`);
+  if (r.sets) out.push(`セットリストを ${r.sets} つ戻しました`);
+  if (!out.length && !r.failed.length) out.push('足すものはありませんでした（控えの中身は、もう本棚にあります）');
+  if (r.kept.length) out.push(`控えと書き込みなどが違うので、いまの本棚の側を残しました：${named(r.kept)}`);
+  if (r.over) out.push(`セットリストが多すぎて、${r.over} つは戻せませんでした`);
+  if (r.failed.length) out.push(`戻せなかった PDF：${named(r.failed)}（端末の空きが足りないか、控えが壊れています）`);
+  return out.join('／');
+}
+
+el.backupFile.addEventListener('change', async () => {
+  const file = el.backupFile.files[0];
+  if (!file) return;
+  setBackupBusy(true);
+  el.backupNote.textContent = '控えを読んでいます…';
+  try {
+    const backup = await openBackup(file);
+    if (backup.error) {
+      el.backupNote.textContent = backup.error === 'newer'
+        ? 'この控えは、新しい版で作ったものです。ページを読み込み直してから、もう一度選んでください'
+        : `「${file.name}」は、本棚の控えとして読めません（別のファイルか、途中で切れています）`;
+      return;
+    }
+    await flushOpen();
+    const result = await restoreBackup(store, file, backup, {
+      progress: (n, all) => { el.backupNote.textContent = `控えから戻しています… ${n} / ${all} 本`; },
+    });
+    await loadSets();
+    // いま開いている PDF に書き込みなどを足したときは、開き直して見せる
+    if (state.meta && result.touched.includes(state.meta.id)) await openFromShelf(state.meta.id, { playing: state.playing });
+    await renderShelf();
+    el.backupNote.textContent = restoredText(result);
+  } catch {
+    el.backupNote.textContent = '控えから戻せませんでした。もう一度選んでください（途中まで戻したものは、残っています）';
+  } finally {
+    el.backupFile.value = '';
+    setBackupBusy(false);
+  }
+});
 
 // ---------------------------------------------------------------- メトロノーム
 

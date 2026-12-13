@@ -130,6 +130,19 @@
         </select>
       </label>
     </div>
+    <details id="backup" class="backup">
+      <summary>控えを作る・戻す</summary>
+      <p class="hint">本棚の全部（PDF・しおり・書き込み・とび先・向き・セットリスト）を、1つのファイルにします。戻すときは、いまの本棚にあるものは消さず、無いものだけを足します。</p>
+      <div class="row">
+        <button id="backup-make" type="button" class="btn">控えを作る</button>
+        <button id="backup-save" type="button" class="btn primary" hidden>保存する</button>
+        <label id="backup-pick" class="btn file-btn">
+          控えから戻す
+          <input id="backup-file" type="file" accept=".zip,application/zip">
+        </label>
+      </div>
+      <p id="backup-note" class="hint" role="status"></p>
+    </details>
     <ul id="shelf-list" class="shelf-list"></ul>
   </div>
 </section>
