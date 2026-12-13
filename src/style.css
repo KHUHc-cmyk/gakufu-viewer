@@ -106,6 +106,8 @@ a.btn { text-decoration: none; white-space: nowrap; }
 /* 縦のせまい画面：再生の行を2行に収める（1行目＝再生・停止・小節・たたむ、2行目＝テンポ・カポ） */
 @media (max-width: 599px) {
   #play { min-width: 96px; }
+  body:not(.pdf) .main { column-gap: 8px; }
+  #stop { padding: 0 12px; }
   body:not(.pdf) .main .position { margin-left: auto; }
   body:not(.pdf) .main .fold { margin-left: 0; }
   body:not(.pdf) .main .tempo { order: 1; flex: 1 1 200px; }

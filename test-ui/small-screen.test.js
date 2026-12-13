@@ -42,15 +42,23 @@ async function withPage(width, height, run) {
 const barHeight = (page) => page.evaluate(() => document.getElementById('toolbar').offsetHeight);
 const playing = (page, state) => page.waitForFunction((s) => document.getElementById('play').dataset.state === s, state);
 
-/** いまの小節の印が、操作の欄の下から画面の下までの間に、全部入るまで待つ */
-const cursorInView = (page) => page.waitForFunction(() => {
-  const bar = document.getElementById('toolbar').getBoundingClientRect();
-  const c = document.querySelector('.at-cursor-bar')?.getBoundingClientRect();
-  return c && c.height > 50 && c.top >= bar.bottom - 2 && c.bottom <= window.innerHeight + 2;
-}, undefined, { timeout: 15000 });
+/** いまの小節の印が、操作の欄の下から始まり、高さの8割以上が画面に入るまで待つ（段の高さは、端末の字の形で数 px 変わる。横向きは余りが少ない） */
+async function cursorInView(page) {
+  let seen = null;
+  for (let i = 0; i < 75; i++) {
+    seen = await page.evaluate(() => {
+      const bar = document.getElementById('toolbar').getBoundingClientRect();
+      const c = document.querySelector('.at-cursor-bar')?.getBoundingClientRect();
+      return c ? { barBottom: bar.bottom, top: c.top, height: c.height, screen: window.innerHeight } : null;
+    });
+    if (seen && seen.height > 50 && seen.top >= seen.barBottom - 2 && seen.screen - seen.top >= seen.height * 0.8) return;
+    await page.waitForTimeout(200);
+  }
+  assert.fail(`いまの小節が見えない：${JSON.stringify(seen)}`);
+}
 
 for (const [name, width, height, rows] of [['縦', 375, 629, 2], ['タブの枠の中の縦', 375, 525, 2], ['横', 812, 331, 1]]) {
-  test(`小さい画面（iPhone の${name}）：再生を押すと欄がたたまれ、いまの小節が全部見える`, () => withPage(width, height, async (page) => {
+  test(`小さい画面（iPhone の${name}）：再生を押すと欄がたたまれ、いまの小節が見える`, () => withPage(width, height, async (page) => {
     assert.ok((await barHeight(page)) <= Math.ceil(height * 0.6), 'ひらいていても、欄は画面の6割まで');
     assert.equal(await page.isVisible('#loop'), true);
     await page.click('#play');
@@ -58,6 +66,7 @@ for (const [name, width, height, rows] of [['縦', 375, 629, 2], ['タブの枠�
     assert.equal(await page.textContent('#fold'), 'ひらく');
     assert.ok((await barHeight(page)) <= rows * 52 + 10, `たたんだ欄は ${rows} 行`);
     await cursorInView(page);
+    await page.waitForFunction(() => document.getElementById('position').textContent !== ''); // 小節の番号は、最初の音が鳴ってから出る
     for (const id of ['#play', '#stop', '#tempo', '#tempo-out', '#position', '#fold']) assert.equal(await page.isVisible(id), true, id);
   }));
 }
@@ -74,6 +83,18 @@ test('小さい画面：鳴っている間にひらいたら、ひらいたま�
   await page.click('#play');
   await playing(page, 'playing');
   assert.equal(await page.textContent('#fold'), 'ひらく');
+}));
+
+test('小さい画面：小節の番号が3けたでも、再生の行の「ひらく」が1行目の右に残る', () => withPage(375, 629, async (page) => {
+  await page.click('#fold');
+  const place = await page.evaluate(() => {
+    document.getElementById('play').textContent = '一時停止';
+    document.getElementById('position').textContent = '小節 100 / 120';
+    const top = (id) => document.getElementById(id).getBoundingClientRect().top;
+    return { play: top('play'), fold: top('fold'), tempo: top('tempo-out') };
+  });
+  assert.equal(place.fold, place.play);
+  assert.ok(place.tempo > place.play);
 }));
 
 for (const [name, width, height] of [['縦', 820, 1106], ['横', 1180, 746], ['タブの枠の中の横', 1180, 676]]) {

@@ -5,7 +5,7 @@
   "description": "MusicXML（ギターの TAB つき）を iPad の Safari で見て聴く静的な Web アプリ",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:ui": "node --test --test-concurrency=1 test-ui/*.test.js",
+    "test:ui": "node --test --test-reporter=spec --test-concurrency=1 test-ui/*.test.js",
     "serve": "node test-ui/serve.js"
   },
   "devDependencies": {
