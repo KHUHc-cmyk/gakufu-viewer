@@ -11,6 +11,7 @@ const ASSETS = [
   './src/incoming.js',
   './src/load.js',
   './src/mxl.js',
+  './src/mxml-store.js',
   './src/prepare.js',
   './src/style.css',
   './pdf.html',

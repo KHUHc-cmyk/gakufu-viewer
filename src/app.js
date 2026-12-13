@@ -2,6 +2,8 @@
 import * as alphaTab from '../vendor/alphatab/alphaTab.mjs';
 import { loadScore } from './load.js';
 import { readIncoming, safeBackUrl } from './incoming.js';
+import * as store from './mxml-store.js';
+import { findInShelf } from './pdf-shelf.js';
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -31,6 +33,15 @@ const el = {
   position: $('position'),
   score: $('score'),
   offline: $('offline'),
+  shelfOpen: $('shelf-open'),
+  shelf: $('shelf'),
+  shelfClose: $('shelf-close'),
+  shelfNote: $('shelf-note'),
+  shelfAdd: $('shelf-add'),
+  shelfTools: $('shelf-tools'),
+  shelfFind: $('shelf-find'),
+  shelfOrder: $('shelf-order'),
+  shelfList: $('shelf-list'),
   slotButtons: [...document.querySelectorAll('.slot-btn')],
   slotSelects: [...document.querySelectorAll('.slot select')],
 };
@@ -75,6 +86,7 @@ function saveSettings() {
       countin: el.countin.checked,
       loop: el.loop.checked,
       zoom: el.zoom.value,
+      shelfOrder: el.shelfOrder.value,
       backUrl,
     }));
   } catch {
@@ -90,6 +102,7 @@ function saveSettings() {
   el.countin.checked = saved.countin === true;
   el.loop.checked = saved.loop === true; // 範囲は覚えない（楽譜を開くたびに、曲の全部に戻る）
   if ([...el.zoom.options].some((o) => o.value === saved.zoom)) el.zoom.value = saved.zoom;
+  if ([...el.shelfOrder.options].some((o) => o.value === saved.shelfOrder)) el.shelfOrder.value = saved.shelfOrder;
   setBackUrl(safeBackUrl(saved.backUrl));
 }
 
@@ -147,9 +160,10 @@ const api = new alphaTab.AlphaTabApi(el.score, {
 const state = {
   score: null,
   title: '',
-  files: new Map(), // id → { name, bytes }
+  files: new Map(), // id → { name, bytes, shelfId（本棚の番号。本棚に無ければ null） }
   nextFileId: 1,
   playerReady: false, // 音源と、いまの楽譜の MIDI の両方がそろった
+  readyScore: null, // 最後に MIDI がそろった楽譜（alphaTab のモデル）
   soundFontLoaded: false,
   scoreStatus: '',
   loadToken: 0,
@@ -157,6 +171,8 @@ const state = {
   cache: new Map(), // id → 読み込んだ結果（聴き比べで行き来するとき、読み直さない）
   slots: { A: null, B: null, C: null },
   activeSlot: 'A',
+  restored: null, // ページを開いたときに、本棚から自動で開いた楽譜の id
+  shelf: [], // 最後に読んだ、本棚の一覧
   pendingPosition: null, // 切り替えの後に戻す位置 { barIndex, fraction, wasPlaying }
   currentBar: 0, // いまいる小節（0 始まり）。「ここから」「ここまで」で使う
   mutedParts: new Set(), // 鳴らさないパートの名前（楽譜を切り替えても、同じ名前のパートは鳴らさないまま）
@@ -242,7 +258,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- 楽譜を開く
 
-// はじめは楽譜を開かない（2026-10-11 に見本を外した）。開くのは、選んだファイルと、ほかのツールから受け取った楽譜だけ
+// 見本は出さない（2026-10-11 に外した）。開くのは、選んだファイル・本棚の楽譜・ほかのツールから受け取った楽譜だけ
 const EMPTY_TEXT = '「ファイルを選ぶ」で、楽譜を開いてください';
 
 function bytesFor(value) {
@@ -315,6 +331,7 @@ async function open(value, keep = null) {
       state.currentBar = 0;
       el.position.textContent = '';
     }
+    const again = api.score === result.score && state.readyScore === result.score;
     api.renderScore(result.score, result.score.tracks.map((t) => t.index));
     renderParts();
     const notes = [];
@@ -325,6 +342,8 @@ async function open(value, keep = null) {
     state.scoreStatus = `${state.notice}${state.title}（${barCount()}小節）${notes.length ? `・${notes.join('・')}` : ''}`;
     state.notice = '';
     setStatus(state.soundFontLoaded ? state.scoreStatus : '音源を読み込んでいます…');
+    noteOpened(value);
+    if (again) onReady(); // いまと同じ楽譜を開き直したときは、alphaTab が MIDI を作り直さず、playerReady も届かない
   } catch (e) {
     if (token !== state.loadToken) return;
     console.error(e);
@@ -388,6 +407,7 @@ for (const select of el.slotSelects) {
   select.addEventListener('change', () => {
     const name = select.dataset.slot;
     state.slots[name] = select.value || null;
+    state.restored = null; // 本人が選んだ後は、場所を空けない
     if (state.activeSlot === name && select.value) {
       state.activeSlot = null; // いまの楽譜と違えば切り替える
       switchToSlot(name);
@@ -395,20 +415,35 @@ for (const select of el.slotSelects) {
   });
 }
 
-/** 新しく開いたファイルを、空いている A→B→C に入れる */
+/**
+ * 新しく開いたファイルを、空いている A→B→C に入れる（もう入っているものは、そのまま）。
+ * 入りきらないときは、ページを開いたときに自動で開いた楽譜の場所を空ける（3本を選べば、A・B・C に入るように）
+ */
 function assignFilesToSlots(ids) {
-  const free = SLOT_NAMES.filter((n) => !state.slots[n]);
-  ids.slice(0, free.length).forEach((id, i) => {
+  const fresh = ids.filter((id) => !SLOT_NAMES.some((n) => state.slots[n] === id));
+  let free = SLOT_NAMES.filter((n) => !state.slots[n]);
+  const held = SLOT_NAMES.find((n) => state.restored && state.slots[n] === state.restored);
+  if (held && fresh.length > free.length && !ids.includes(state.restored)) {
+    state.slots[held] = null;
+    free = SLOT_NAMES.filter((n) => !state.slots[n]);
+  }
+  fresh.slice(0, free.length).forEach((id, i) => {
     state.slots[free[i]] = id;
   });
 }
 
-/** 楽譜（[{ name, bytes }]）を「開いたファイル」に足し、1本目を開く */
-function addScores(list) {
+/** 楽譜（[{ name, bytes, shelfId }]）を「開いたファイル」に足し、1本目を開く。もう並んでいるものは、それを使う */
+async function addScores(list) {
   const added = [];
   for (const f of list) {
+    const same = [...state.files].find(([, old]) => old.name === f.name && store.sameBytes(old.bytes, f.bytes));
+    if (same) {
+      same[1].shelfId ??= f.shelfId ?? null;
+      if (!added.includes(same[0])) added.push(same[0]);
+      continue;
+    }
     const id = `file:${state.nextFileId++}`;
-    state.files.set(id, { name: f.name, bytes: f.bytes });
+    state.files.set(id, { name: f.name, bytes: f.bytes, shelfId: f.shelfId ?? null });
     const opt = document.createElement('option');
     opt.value = id;
     opt.textContent = f.name;
@@ -421,8 +456,9 @@ function addScores(list) {
     refreshSlotOptions();
     el.scores.value = added[0];
     setActiveSlot(slotOf(added[0]));
-    open(added[0]);
+    await open(added[0]);
   }
+  return added;
 }
 
 el.file.addEventListener('change', async () => {
@@ -430,7 +466,180 @@ el.file.addEventListener('change', async () => {
   el.file.value = ''; // 同じファイルをもう一度選べるように
   const list = [];
   for (const f of files) list.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
-  addScores(list);
+  for (const id of await addScores(list)) await keepOnShelf(id);
+});
+
+// ---------------------------------------------------------------- 本棚（この端末のブラウザの中だけに残す。外へは送らない）
+
+const shelfTitle = (meta) => store.scoreName(meta.name);
+
+/** いま開いている楽譜の id（開いていなければ null） */
+function currentId() {
+  return state.score ? el.scores.value : null;
+}
+
+/** 開いた時刻を本棚に付ける */
+function noteOpened(id) {
+  const shelfId = state.files.get(id)?.shelfId;
+  if (shelfId != null) store.markOpened(shelfId).catch(() => {});
+}
+
+/** 「開いたファイル」の楽譜を、本棚に入れる。読めない楽譜は入れない */
+async function keepOnShelf(id) {
+  const entry = state.files.get(id);
+  if (entry.shelfId != null) return;
+  let score;
+  try {
+    // 開いていない楽譜は、読めるかを見るだけ（読んだ結果は覚えておかない。たくさん選ばれたとき、重くならないように）
+    score = (state.cache.get(id) ?? await loadScore(alphaTab, entry.bytes, api.settings)).score;
+  } catch {
+    return; // 選んだときに「読めませんでした」と出る
+  }
+  try {
+    entry.shelfId = await store.put(entry.name, entry.bytes, { title: score.title || '', bars: score.masterBars.length });
+    if (currentId() === id) await store.markOpened(entry.shelfId);
+  } catch (e) {
+    console.warn(e);
+    state.scoreStatus += `・「${store.scoreName(entry.name)}」は本棚に入れられませんでした（端末の空きが足りないかもしれません）`;
+    if (state.soundFontLoaded) setStatus(state.scoreStatus);
+  }
+  if (!el.shelf.hidden) await renderShelf();
+}
+
+async function openFromShelf(shelfId) {
+  let meta = null;
+  let bytes = null;
+  try {
+    meta = (await store.list()).find((m) => m.id === shelfId) ?? null;
+    bytes = meta ? await store.bytesOf(shelfId) : null;
+  } catch (e) {
+    console.warn(e);
+  }
+  if (!meta || !bytes) {
+    showError('本棚から読めませんでした。「ファイルを選ぶ」で、もう一度開いてください');
+    return;
+  }
+  await addScores([{ name: meta.name, bytes, shelfId }]);
+}
+
+/** ページを開いたとき：本棚にあれば、最後に開いた楽譜を開く。開いたら true */
+async function openLast() {
+  try {
+    const meta = (await store.list())[0];
+    const bytes = meta ? await store.bytesOf(meta.id) : null;
+    if (!bytes) return false;
+    if (state.files.size) return true; // 読んでいる間に、ほかの楽譜が開かれた
+    [state.restored] = await addScores([{ name: meta.name, bytes, shelfId: meta.id }]);
+    return true;
+  } catch (e) {
+    console.warn(e);
+    return false;
+  }
+}
+
+async function renderShelf() {
+  let keep = false;
+  try {
+    state.shelf = await store.list();
+    keep = await store.persistent();
+  } catch (e) {
+    console.warn(e);
+    state.shelf = [];
+  }
+  el.shelfNote.textContent = keep
+    ? '楽譜は、この端末のブラウザの中だけに保存します（外へは送りません）。「消す」で消えるのは、ここに保存した写しだけです。ブラウザのデータを消すと、本棚も空になります。'
+    : 'この端末では保存できないので、ページを閉じると本棚は空になります。';
+  drawShelf();
+}
+
+function dateText(time) {
+  const d = new Date(time);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${two(d.getMinutes())}`;
+}
+
+// 本棚の一覧を描く（探す言葉と並び順は、欄のいまの値）
+function drawShelf() {
+  const current = state.files.get(currentId());
+  el.shelfAdd.hidden = !current || current.shelfId != null;
+  el.shelfTools.hidden = !state.shelf.length;
+  const rows = findInShelf(state.shelf, el.shelfFind.value, el.shelfOrder.value, shelfTitle).map((meta) => {
+    const li = document.createElement('li');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'btn shelf-item';
+    open.dataset.id = String(meta.id);
+    if (current && current.shelfId === meta.id) open.setAttribute('aria-current', 'true');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = shelfTitle(meta);
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    const notes = [`${meta.bars}小節`];
+    if (meta.title && meta.title !== shelfTitle(meta)) notes.unshift(meta.title);
+    // 名前が同じものは、入れた時刻で見分ける
+    if (state.shelf.some((m) => m.id !== meta.id && shelfTitle(m) === shelfTitle(meta))) notes.push(`${dateText(meta.added)} に入れた`);
+    sub.textContent = notes.join('・');
+    open.append(name, sub);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn sub shelf-del';
+    del.dataset.del = String(meta.id);
+    del.textContent = '消す';
+    del.setAttribute('aria-label', `「${shelfTitle(meta)}」を本棚から消す`);
+    li.append(open, del);
+    return li;
+  });
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'hint';
+    li.textContent = state.shelf.length
+      ? `「${el.shelfFind.value.trim()}」に合う楽譜は、ありません。`
+      : 'まだありません。「ファイルを選ぶ」で開いた楽譜が、ここに並びます。';
+    rows.push(li);
+  }
+  el.shelfList.replaceChildren(...rows);
+}
+
+function setShelfOpen(open) {
+  el.shelf.hidden = !open;
+  if (!open) return;
+  el.shelfFind.value = ''; // 開くたびに、全部を出す
+  renderShelf();
+}
+
+el.shelfOpen.addEventListener('click', () => setShelfOpen(true));
+el.shelfClose.addEventListener('click', () => setShelfOpen(false));
+el.shelf.addEventListener('click', (e) => {
+  if (e.target === el.shelf) setShelfOpen(false); // 外の暗い所を押しても閉じる
+});
+el.shelfFind.addEventListener('input', drawShelf);
+el.shelfOrder.addEventListener('change', () => {
+  saveSettings();
+  drawShelf();
+});
+el.shelfAdd.addEventListener('click', () => {
+  const id = currentId();
+  if (id) keepOnShelf(id);
+});
+el.shelfList.addEventListener('click', async (e) => {
+  const open = e.target.closest('[data-id]');
+  const del = e.target.closest('[data-del]');
+  if (open) {
+    setShelfOpen(false);
+    await openFromShelf(Number(open.dataset.id));
+  } else if (del && !del.classList.contains('sure')) {
+    // 1回目は聞くだけ。確かめの小窓（confirm）は、ほかのサイトの枠の中では出ないことがあるので使わない
+    drawShelf(); // ほかの行の「本当に消す」を戻す
+    const again = el.shelfList.querySelector(`[data-del="${del.dataset.del}"]`);
+    again.classList.add('sure');
+    again.textContent = '本当に消す';
+  } else if (del) {
+    const id = Number(del.dataset.del);
+    for (const entry of state.files.values()) if (entry.shelfId === id) entry.shelfId = null; // 開いている楽譜は、開いたまま
+    await store.remove(id).catch((err) => console.warn(err));
+    await renderShelf();
+  }
 });
 
 // ---------------------------------------------------------------- ほかのツールから受け取る（URL の # より後ろ）
@@ -745,8 +954,9 @@ api.soundFontLoaded.on(() => {
   state.soundFontLoaded = true;
   if (state.scoreStatus) setStatus(state.scoreStatus);
 });
-api.playerReady.on(() => {
+function onReady() {
   state.playerReady = true;
+  state.readyScore = api.score;
   state.soundFontLoaded = true;
   if (state.scoreStatus) setStatus(state.scoreStatus);
   refreshButtons();
@@ -762,7 +972,8 @@ api.playerReady.on(() => {
     showPosition(Math.min(keep.barIndex, barCount() - 1));
     if (keep.wasPlaying) startPlaying();
   }
-});
+}
+api.playerReady.on(onReady);
 api.playerStateChanged.on((e) => {
   refreshButtons();
   if (e.state === PlayerState.Playing) holdWakeLock();
@@ -798,8 +1009,10 @@ if (window.top === window.self) el.toPdf.hidden = false;
 updateScrollOffset();
 refreshSlotOptions();
 setActiveSlot('A');
-openIncoming().then((opened) => {
-  if (opened) return;
+// 残しておいてもらえるように頼む（断られても、そのまま使える）
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+openIncoming().then(async (opened) => {
+  if (opened || (await openLast())) return;
   setStatus(`${state.notice}${EMPTY_TEXT}`);
   state.notice = '';
 });

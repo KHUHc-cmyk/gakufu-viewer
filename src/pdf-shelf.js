@@ -1,4 +1,4 @@
-// PDF の楽譜のページ：本棚を、名前で探す・並べる計算。画面にも保存にも触らない。
+// 本棚を、名前で探す・並べる計算（PDF と MXML の両方のページで使う）。画面にも保存にも触らない。
 import { titleOf } from './pdf-layout.js';
 
 const KATAKANA_FIRST = 0x30a1; // ァ
@@ -22,15 +22,16 @@ export function searchWords(query) {
 }
 
 // 本棚の一覧から、言葉が全部入っている名前のものだけを残して、並べる。
+// nameOf：探す・並べるのに使う名前の作り方
 // order：'opened'＝もらった順のまま（最近開いた順）／'name'＝名前の順（数字は、数の大きさで）
-export function findInShelf(items, query, order = 'opened') {
+export function findInShelf(items, query, order = 'opened', nameOf = (meta) => titleOf(meta.name)) {
   const words = searchWords(query);
   const hit = items.filter((meta) => {
-    const key = searchKey(titleOf(meta.name));
+    const key = searchKey(nameOf(meta));
     return words.every((word) => key.includes(word));
   });
   if (order !== 'name') return hit;
   // 全角と半角は、同じ字として並べる（半角カタカナの名前が、離れた所に行かないように）
-  const label = (meta) => titleOf(meta.name).normalize('NFKC');
+  const label = (meta) => nameOf(meta).normalize('NFKC');
   return hit.sort((a, b) => label(a).localeCompare(label(b), 'ja', { numeric: true }));
 }

@@ -44,18 +44,6 @@ body.bar-hidden .bar { display: none; }
 }
 .pager[hidden] { display: none; }
 
-.shelf { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-start; justify-content: center; padding: max(12px, env(safe-area-inset-top)) 12px 12px; }
-.shelf[hidden] { display: none; }
-.shelf-box { width: min(640px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border-radius: 14px; padding: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); }
-.shelf-title { font-size: 18px; }
-.shelf-box .hint { margin: 8px 0; }
-.shelf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.shelf-list li { display: flex; gap: 8px; align-items: stretch; }
-.shelf-item { flex: 1 1 auto; min-width: 0; height: auto; min-height: 52px; padding: 6px 12px; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; }
-.shelf-item .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shelf-item .sub { color: var(--muted); font-size: 13px; }
-.shelf-item[aria-current="true"] { outline: 2px solid var(--accent); }
-.shelf-del { flex: 0 0 auto; min-height: 52px; }
 
 /* 本棚の控え：ふだんは折り畳んでおく */
 .backup { margin: 8px 0; }
@@ -88,21 +76,19 @@ body.inking #stage { cursor: crosshair; }
 .beat-dot.on { background: var(--accent); }
 .beat-dot.on.first { background: #e0245e; }
 .pager.beat { background: rgba(10, 100, 216, 0.85); }
-.marks-add input, body.pdf .marks-add > select { flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); }
+body.pdf .marks-add > select { flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); }
 .shelf-item.level-1 { margin-left: 16px; }
 .shelf-item.level-2 { margin-left: 32px; }
 /* 操作の欄：せまい画面でも、楽譜の場所が残るようにする（高さは画面の6割まで。中で動かせる） */
 body.pdf .bar { max-height: 60dvh; overflow-y: auto; }
 /* たたんでいても、書き込みの道具は出す */
 .bar.folded #ink-row:not([hidden]) { display: flex; }
-.marks-add { margin: 8px 0; }
 /* セットリストに足す曲の、ページの範囲（曲集の PDF のとき） */
 .marks-add .set-range { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--muted); font-size: 14px; }
 .marks-add .set-range input { flex: 0 0 auto; width: 76px; padding: 0 8px; }
 /* セットリスト：曲の行の「↑」「↓」「外す」 */
 .shelf-list .set-move { flex: 0 0 auto; min-height: 52px; min-width: 44px; padding: 0 8px; }
 .shelf-list .set-move[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
-.shelf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #stage { -webkit-touch-callout: none; }
 /* 書き込み中は、紙の上の指やペンの動きで、画面を動かさない（縦スクロールでも）。「ペンだけで書く」のときは、指で動かせる */
 body.inking:not(.pen-only) #stage .sheet, body.inking:not(.pen-only) #stage canvas { touch-action: none; }

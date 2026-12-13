@@ -88,9 +88,28 @@ a.btn { text-decoration: none; white-space: nowrap; }
 .slot select { flex: 1 1 auto; min-width: 0; padding: 0 8px; font-size: 15px; }
 .slot-btn { min-width: 44px; padding: 0 12px; font-weight: 600; }
 .slot-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
-#score-wrap { padding: 0 4px 60px; max-width: 100%; overflow-x: hidden; }
+#score-wrap { padding: 0 4px 60px; max-width: 100%; overflow-x: hidden; isolation: isolate; } /* isolation：再生の印（重なりの順が 1000）を、本棚や操作の欄より下にとどめる */
 #score { width: 100%; touch-action: manipulation; }
 .at-cursor-bar { background: var(--cursor-bar); }
 .at-cursor-beat { background: var(--cursor-beat); width: 3px; }
 .at-selection div { background: var(--selection); }
 .at-highlight * { fill: var(--highlight); stroke: var(--highlight); }
+
+/* 本棚（2つのページで使う。PDF のページでは、しおり・セットリストの欄にも使う） */
+.shelf { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-start; justify-content: center; padding: max(12px, env(safe-area-inset-top)) 12px 12px; }
+.shelf[hidden] { display: none; }
+.shelf-box { width: min(640px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border-radius: 14px; padding: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); }
+.shelf-title { font-size: 18px; }
+.shelf-box .hint { margin: 8px 0; }
+.shelf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.shelf-list li { display: flex; gap: 8px; align-items: stretch; }
+.shelf-item { flex: 1 1 auto; min-width: 0; height: auto; min-height: 52px; padding: 6px 12px; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; }
+.shelf-item .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-item .sub { max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+.shelf-item[aria-current="true"] { outline: 2px solid var(--accent); }
+.shelf-del { flex: 0 0 auto; min-height: 52px; }
+.marks-add { margin: 8px 0; }
+.marks-add input { flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.shelf-box .group select { flex: 0 0 auto; min-height: 40px; font-size: 15px; }
+.shelf-del.sure { background: #c9302c; color: #ffffff; }
+.shelf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

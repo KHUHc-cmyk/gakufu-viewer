@@ -16,6 +16,7 @@
       ファイルを選ぶ
       <input id="file" type="file" multiple>
     </label>
+    <button id="shelf-open" type="button" class="btn">本棚</button>
     <a id="back" class="btn sub" hidden>コード進行へ</a>
     <a id="to-pdf" class="btn sub" href="pdf.html" hidden>PDF の楽譜へ</a>
     <select id="scores" aria-label="楽譜" hidden>
@@ -62,8 +63,28 @@
     <span class="slot"><button type="button" class="btn slot-btn" data-slot="C" aria-pressed="false">C</button><select data-slot="C" aria-label="C の楽譜"></select></span>
   </div>
 </header>
-<p id="hint" class="hint">小節をタップすると、その小節の頭から再生します。「ここから」「ここまで」は、いまの小節をくり返しの範囲に入れます。テンポの数字を押すと 100% に戻ります。A／B／C を押すと、同じ小節の位置のまま楽譜を切り替えます。<span id="offline"></span></p>
+<p id="hint" class="hint">小節をタップすると、その小節の頭から再生します。「ここから」「ここまで」は、いまの小節をくり返しの範囲に入れます。テンポの数字を押すと 100% に戻ります。A／B／C を押すと、同じ小節の位置のまま楽譜を切り替えます。「ファイルを選ぶ」で開いた楽譜は「本棚」に残り、次に開いたときは、最後の楽譜から始まります。<span id="offline"></span></p>
 <main id="score-wrap"><div id="score"></div></main>
+<section id="shelf" class="shelf" hidden aria-label="本棚">
+  <div class="shelf-box">
+    <div class="row">
+      <strong class="shelf-title">本棚</strong>
+      <button id="shelf-close" type="button" class="btn sub fold">とじる</button>
+    </div>
+    <p id="shelf-note" class="hint"></p>
+    <button id="shelf-add" type="button" class="btn" hidden>いまの楽譜を本棚に入れる</button>
+    <div id="shelf-tools" class="row marks-add" hidden>
+      <input id="shelf-find" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="40" placeholder="名前で探す" aria-label="本棚を名前で探す">
+      <label class="group">並び
+        <select id="shelf-order">
+          <option value="opened" selected>最近開いた順</option>
+          <option value="name">名前の順</option>
+        </select>
+      </label>
+    </div>
+    <ul id="shelf-list" class="shelf-list"></ul>
+  </div>
+</section>
 <script type="module" src="src/app.js"></script>
 </body>
 </html>

@@ -16,14 +16,14 @@ let memory = null; // 本棚を保存できないときの代わり（{ meta: Ma
 let notesMemory = null; // しおりと書き込みを保存できないときの代わり（id → { marks, ink }）
 let setsMemory = null; // セットリストを保存できないときの代わり（{ rows: Map, next }）
 
-function wrap(request) {
+export function wrap(request) {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 }
 
-function done(tx) {
+export function done(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -31,7 +31,8 @@ function done(tx) {
   });
 }
 
-function openDb(spec) {
+// 楽譜(MXML) の本棚（mxml-store.js）も、ここを使う
+export function openDb(spec) {
   let promise = opened.get(spec.name);
   if (!promise) {
     promise = new Promise((resolve, reject) => {
