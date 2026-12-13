@@ -66,6 +66,10 @@ select { padding: 0 12px; max-width: 100%; min-width: 0; flex: 1 1 220px; }
 .btn[hidden], select[hidden] { display: none; }
 a.btn { text-decoration: none; white-space: nowrap; }
 .tempo-out { min-width: 4.4em; font-variant-numeric: tabular-nums; }
+.transpose .btn { min-width: 44px; }
+.transpose .transpose-out { min-width: 3em; font-variant-numeric: tabular-nums; }
+.capo { font-size: 15px; font-weight: 600; }
+.capo:empty { display: none; }
 .zoom select { flex: 0 0 auto; min-height: 40px; font-size: 15px; }
 .fold { margin-left: auto; }
 .bar.folded .row:not(.main) { display: none; }

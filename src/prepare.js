@@ -375,10 +375,12 @@ function walkPart(doc, part) {
 
 /**
  * 文字列の MusicXML を整える。
+ * change を渡すと、整える前に、読み込んだ楽譜（DOM）をそれに通す（移調）。
  * 返り値：{ xml, report }。report は applyToScore() に渡す。
  */
-export function prepareMusicXml(text, env = globalThis) {
+export function prepareMusicXml(text, env = globalThis, change = null) {
   const doc = parseXml(text, env);
+  if (change) change(doc);
   const root = doc.documentElement;
   const report = { parts: [], removedNotes: 0, format: root.nodeName };
   if (root.nodeName === 'score-partwise') {

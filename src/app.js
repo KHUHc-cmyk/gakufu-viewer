@@ -3,6 +3,7 @@ import * as alphaTab from '../vendor/alphatab/alphaTab.mjs';
 import { loadScore } from './load.js';
 import { readIncoming, safeBackUrl } from './incoming.js';
 import * as store from './mxml-store.js';
+import { MAX_SEMITONES, clampSemitones, capoText, semitoneText } from './transpose.js';
 import { findInShelf } from './pdf-shelf.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +26,10 @@ const el = {
   loopToHere: $('loop-to-here'),
   metronome: $('metronome'),
   countin: $('countin'),
+  transposeDown: $('transpose-down'),
+  transposeOut: $('transpose-out'),
+  transposeUp: $('transpose-up'),
+  capo: $('capo'),
   zoom: $('zoom'),
   parts: $('parts'),
   partButtons: $('part-buttons'),
@@ -160,7 +165,7 @@ const api = new alphaTab.AlphaTabApi(el.score, {
 const state = {
   score: null,
   title: '',
-  files: new Map(), // id → { name, bytes, shelfId（本棚の番号。本棚に無ければ null） }
+  files: new Map(), // id → { name, bytes, shelfId（本棚の番号。本棚に無ければ null）, semitones（移調）, able（移調できる形か。読むまでは null） }
   nextFileId: 1,
   playerReady: false, // 音源と、いまの楽譜の MIDI の両方がそろった
   readyScore: null, // 最後に MIDI がそろった楽譜（alphaTab のモデル）
@@ -297,8 +302,11 @@ function tickForPosition(pos) {
 async function readScore(value) {
   if (state.cache.has(value)) return state.cache.get(value);
   const bytes = bytesFor(value);
-  const result = await loadScore(alphaTab, bytes, api.settings);
-  state.cache.set(value, result);
+  const entry = state.files.get(value);
+  const semitones = entry.semitones;
+  const result = await loadScore(alphaTab, bytes, api.settings, globalThis, semitones);
+  entry.able = result.transpose.able;
+  if (entry.semitones === semitones) state.cache.set(value, result); // 読んでいる間に移調が変わったら、覚えない
   return result;
 }
 
@@ -323,6 +331,8 @@ async function open(value, keep = null) {
     const result = await readScore(value);
     if (token !== state.loadToken) return;
     state.score = result.score;
+    el.capo.textContent = capoText(result.transpose);
+    refreshTranspose();
     state.title = result.score.title || nameFor(value);
     el.loopFrom.max = el.loopTo.max = String(barCount());
     if (!keep) {
@@ -347,6 +357,8 @@ async function open(value, keep = null) {
   } catch (e) {
     if (token !== state.loadToken) return;
     console.error(e);
+    el.capo.textContent = '';
+    refreshTranspose();
     showError(`この楽譜は読めませんでした：${e && e.message ? e.message : e}`);
   }
 }
@@ -355,6 +367,38 @@ el.scores.addEventListener('change', () => {
   setActiveSlot(slotOf(el.scores.value));
   open(el.scores.value);
 });
+
+// ---------------------------------------------------------------- 移調（楽譜ごと。半音ずつ）
+
+function refreshTranspose() {
+  const entry = state.files.get(el.scores.value);
+  const n = entry?.semitones ?? 0;
+  const able = !!entry && entry.able === true;
+  el.transposeOut.textContent = semitoneText(n);
+  el.transposeOut.disabled = !able;
+  el.transposeDown.disabled = !able || n <= -MAX_SEMITONES;
+  el.transposeUp.disabled = !able || n >= MAX_SEMITONES;
+}
+
+/** いまの楽譜を半音 n つ動かして、同じ小節の位置から開き直す（再生していたら続ける） */
+function setTranspose(n) {
+  const id = el.scores.value;
+  const entry = state.files.get(id);
+  const next = clampSemitones(n);
+  if (!entry || entry.able !== true || entry.semitones === next) return;
+  entry.semitones = next;
+  state.cache.delete(id);
+  refreshTranspose();
+  if (entry.shelfId != null) store.setSemitones(entry.shelfId, next).catch(() => {});
+  // 続けて押したときは、まだ開き終わっていないので、待っている位置をそのまま使う
+  const keep = (state.playerReady ? capturePosition() : state.pendingPosition) ?? { barIndex: state.currentBar, fraction: 0, wasPlaying: false };
+  open(id, keep);
+}
+
+const moveTranspose = (step) => setTranspose((state.files.get(el.scores.value)?.semitones ?? 0) + step);
+el.transposeDown.addEventListener('click', () => moveTranspose(-1));
+el.transposeUp.addEventListener('click', () => moveTranspose(1));
+el.transposeOut.addEventListener('click', () => setTranspose(0));
 
 // ---------------------------------------------------------------- 聴き比べ（A／B／C）
 
@@ -443,7 +487,7 @@ async function addScores(list) {
       continue;
     }
     const id = `file:${state.nextFileId++}`;
-    state.files.set(id, { name: f.name, bytes: f.bytes, shelfId: f.shelfId ?? null });
+    state.files.set(id, { name: f.name, bytes: f.bytes, shelfId: f.shelfId ?? null, semitones: clampSemitones(f.semitones ?? 0), able: null });
     const opt = document.createElement('option');
     opt.value = id;
     opt.textContent = f.name;
@@ -497,6 +541,7 @@ async function keepOnShelf(id) {
   }
   try {
     entry.shelfId = await store.put(entry.name, entry.bytes, { title: score.title || '', bars: score.masterBars.length });
+    await store.setSemitones(entry.shelfId, entry.semitones); // 前に入れた同じ楽譜があれば、いまの画面の移調に合わせる
     if (currentId() === id) await store.markOpened(entry.shelfId);
   } catch (e) {
     console.warn(e);
@@ -519,7 +564,7 @@ async function openFromShelf(shelfId) {
     showError('本棚から読めませんでした。「ファイルを選ぶ」で、もう一度開いてください');
     return;
   }
-  await addScores([{ name: meta.name, bytes, shelfId }]);
+  await addScores([{ name: meta.name, bytes, shelfId, semitones: meta.semitones }]);
 }
 
 /** ページを開いたとき：本棚にあれば、最後に開いた楽譜を開く。開いたら true */
@@ -529,7 +574,7 @@ async function openLast() {
     const bytes = meta ? await store.bytesOf(meta.id) : null;
     if (!bytes) return false;
     if (state.files.size) return true; // 読んでいる間に、ほかの楽譜が開かれた
-    [state.restored] = await addScores([{ name: meta.name, bytes, shelfId: meta.id }]);
+    [state.restored] = await addScores([{ name: meta.name, bytes, shelfId: meta.id, semitones: meta.semitones }]);
     return true;
   } catch (e) {
     console.warn(e);

@@ -19,10 +19,10 @@ export function readBytes(rel) {
 }
 
 /** アプリと同じ道すじ（src/load.js）で読み込む */
-export async function load(bytesOrText) {
+export async function load(bytesOrText, semitones = 0) {
   const bytes = typeof bytesOrText === 'string' ? new TextEncoder().encode(bytesOrText) : bytesOrText;
   const settings = new alphaTab.Settings();
-  const result = await loadScore(alphaTab, bytes, settings, env);
+  const result = await loadScore(alphaTab, bytes, settings, env, semitones);
   return { ...result, settings };
 }
 

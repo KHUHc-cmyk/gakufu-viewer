@@ -40,6 +40,7 @@
       <button id="tempo-out" type="button" class="btn sub tempo-out" aria-label="テンポを100%に戻す">100%</button>
     </div>
     <span id="position" class="position"></span>
+    <span id="capo" class="capo" role="status"></span>
     <button id="fold" type="button" class="btn sub fold" aria-expanded="true" aria-controls="toolbar">たたむ</button>
   </div>
   <div class="row">
@@ -50,6 +51,11 @@
     <button id="loop-to-here" type="button" class="btn sub">ここまで</button>
     <label class="group toggle"><input id="metronome" type="checkbox"> メトロノーム</label>
     <label class="group toggle"><input id="countin" type="checkbox"> カウントイン</label>
+    <span class="group transpose" role="group" aria-label="移調">移調
+      <button id="transpose-down" type="button" class="btn sub" aria-label="半音下げる" disabled>−</button>
+      <button id="transpose-out" type="button" class="btn sub transpose-out" aria-label="移調を0に戻す" disabled>0</button>
+      <button id="transpose-up" type="button" class="btn sub" aria-label="半音上げる" disabled>＋</button>
+    </span>
   </div>
   <div class="row parts" id="parts" hidden>
     <span class="parts-label">鳴らすパート</span>

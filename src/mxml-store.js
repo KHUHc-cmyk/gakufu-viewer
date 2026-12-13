@@ -1,7 +1,7 @@
 // 楽譜(MXML) の本棚：開いた楽譜を、この端末のブラウザの中（IndexedDB）に保存する。外へは何も送らない。
 // PDF の本棚（pdf-store.js）とは、別のデータベースに置く。
 // 保存できない端末（プライベートブラウズなど）では、ページを開いている間だけ覚える。
-// meta：{ id, name, size, title, bars, added, opened }／data：{ id, bytes（Uint8Array） }
+// meta：{ id, name, size, title, bars, added, opened, semitones（移調。無ければ 0） }／data：{ id, bytes（Uint8Array） }
 import { openDb, wrap, done } from './pdf-store.js';
 
 const SHELF = { name: 'gakufu-viewer-mxml', version: 1, stores: [['meta', { keyPath: 'id', autoIncrement: true }], ['data', { keyPath: 'id' }]] };
@@ -80,19 +80,27 @@ export async function put(name, bytes, info) {
 }
 
 // 開いた時刻を付ける（次にページを開いたとき、いちばん新しいものを開く）
-export async function markOpened(id) {
-  const now = Date.now();
+export function markOpened(id) {
+  return change(id, { opened: Date.now() });
+}
+
+// 移調（半音の数）を覚える
+export function setSemitones(id, semitones) {
+  return change(id, { semitones });
+}
+
+async function change(id, values) {
   const d = await db();
   if (!d) {
     const meta = memory.meta.get(id);
-    if (meta) meta.opened = now;
+    if (meta) Object.assign(meta, values);
     return;
   }
   const tx = d.transaction('meta', 'readwrite');
   const finished = done(tx);
   finished.catch(() => {});
   const meta = await wrap(tx.objectStore('meta').get(id));
-  if (meta) tx.objectStore('meta').put({ ...meta, opened: now });
+  if (meta) tx.objectStore('meta').put({ ...meta, ...values });
   await finished;
 }
 
