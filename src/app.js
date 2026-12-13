@@ -222,6 +222,9 @@ function setFolded(folded) {
 
 el.fold.addEventListener('click', () => setFolded(!el.toolbar.classList.contains('folded')));
 
+// 小さい画面（iPhone の縦と横）。ひらいた操作の欄が、楽譜をかくしてしまう大きさ。style.css の「小さい画面」と同じ条件
+const smallScreen = window.matchMedia('(max-width: 599px), (max-height: 499px)');
+
 /** うまくいかなかった知らせは、たたんでいても見えるようにする */
 function showError(text) {
   setFolded(false);
@@ -748,6 +751,7 @@ function startPlaying() {
 
 el.play.addEventListener('click', async () => {
   if (!state.score) return;
+  if (!isPlaying() && smallScreen.matches) setFolded(true); // 鳴らし始めるときだけ。鳴っている間に「ひらく」を押したら、ひらいたままにする
   if (outputStarting) await outputStarting.promise;
   else if (!isPlaying()) markOutputStarting();
   api.playPause();
