@@ -9,7 +9,6 @@ import { barStarts, chordEvents, chordIndexAt, chordParts, clockText, prevBarTar
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  toolbar: $('toolbar'),
   file: $('file'),
   back: $('back'),
   toPdf: $('to-pdf'),
@@ -35,7 +34,6 @@ const el = {
   parts: $('parts'),
   partButtons: $('part-buttons'),
   partsAll: $('parts-all'),
-  fold: $('fold'),
   position: $('position'),
   score: $('score'),
   offline: $('offline'),
@@ -64,6 +62,22 @@ const el = {
   nextBar: $('next-bar'),
   loopBtn: $('loop-btn'),
   followBtn: $('follow-btn'),
+  // 帯のアイコンと、押すと開く小さい欄（2026-12-18 に上の欄から移した）
+  metroBtn: $('metro-btn'),
+  speedBtn: $('speed-btn'),
+  volumeBtn: $('volume-btn'),
+  keyBtn: $('key-btn'),
+  loopBadge: $('loop-badge'),
+  speedBadge: $('speed-badge'),
+  volumeBadge: $('volume-badge'),
+  keyBadge: $('key-badge'),
+  tempoDown: $('tempo-down'),
+  tempoUp: $('tempo-up'),
+  volume: $('volume'),
+  volumeOut: $('volume-out'),
+  toast: $('toast'),
+  pops: [...document.querySelectorAll('.ppop')],
+  popButtons: [...document.querySelectorAll('.ptools [aria-controls]')],
 };
 
 const PlayerState = alphaTab.synth.PlayerState;
@@ -109,6 +123,7 @@ function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
       tempo: Number(el.tempo.value),
+      volume: Number(el.volume.value),
       metronome: el.metronome.checked,
       countin: el.countin.checked,
       loop: el.loop.checked,
@@ -126,6 +141,7 @@ function saveSettings() {
   const saved = loadSettings();
   if (Number.isFinite(saved.tempo)) el.tempo.value = String(saved.tempo);
   el.tempoOut.textContent = `${el.tempo.value}%`;
+  if (Number.isFinite(saved.volume)) el.volume.value = String(saved.volume);
   el.metronome.checked = saved.metronome === true;
   el.countin.checked = saved.countin === true;
   el.loop.checked = saved.loop === true; // 範囲は覚えない（楽譜を開くたびに、曲の全部に戻る）
@@ -183,7 +199,7 @@ const api = new alphaTab.AlphaTabApi(el.score, {
     enableUserInteraction: false, // 小節タップは自前で扱う
     scrollElement: document.scrollingElement,
     scrollMode: isOn(el.followBtn) ? alphaTab.ScrollMode.Continuous : alphaTab.ScrollMode.Off,
-    scrollOffsetY: -120,
+    scrollOffsetY: -24, // 上に貼り付く欄は無い（2026-12-18）。段の上を少しあける
   },
 });
 
@@ -247,29 +263,63 @@ function showPosition(barIndex) {
   el.position.replaceChildren(word, `${barIndex + 1} / ${barCount()}`);
 }
 
-/** 操作の欄をたたんで、楽譜を広く見せる（再生・停止・テンポの行だけ残す） */
-function setFolded(folded) {
-  el.toolbar.classList.toggle('folded', folded);
-  el.fold.textContent = folded ? 'ひらく' : 'たたむ';
-  el.fold.setAttribute('aria-expanded', String(!folded));
-}
-
-el.fold.addEventListener('click', () => setFolded(!el.toolbar.classList.contains('folded')));
-
-// 小さい画面（iPhone の縦と横）。ひらいた操作の欄が、楽譜をかくしてしまう大きさ。style.css の「小さい画面」と同じ条件
-const smallScreen = window.matchMedia('(max-width: 599px), (max-height: 499px)');
-
-/** うまくいかなかった知らせは、たたんでいても見えるようにする */
+/** うまくいかなかった知らせは、ページの頭の文に加えて、帯の上にもしばらく出す（頭はスクロールで見えないことがある） */
+let toastTimer = 0;
 function showError(text) {
-  setFolded(false);
   setStatus(text);
+  el.toast.textContent = text;
+  el.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.toast.hidden = true;
+  }, 6000);
 }
+el.toast.addEventListener('click', () => {
+  el.toast.hidden = true;
+});
 
-function updateScrollOffset() {
-  api.settings.player.scrollOffsetY = -(el.toolbar.offsetHeight + 16);
-  api.updateSettings();
+// ---------------------------------------------------------------- 帯のアイコンで開く小さい欄（同時に開くのは1つ）
+
+/** その欄を開く（null なら、全部閉じる）。同じアイコンをもう一度押すと閉じる */
+function openPop(id) {
+  for (const pop of el.pops) pop.hidden = pop.id !== id;
+  for (const b of el.popButtons) b.setAttribute('aria-expanded', String(b.getAttribute('aria-controls') === id));
 }
-new ResizeObserver(updateScrollOffset).observe(el.toolbar);
+for (const b of el.popButtons) {
+  b.addEventListener('click', () => {
+    const id = b.getAttribute('aria-controls');
+    openPop($(id).hidden ? id : null);
+  });
+}
+// 帯の外（楽譜・ページの頭）を押すと閉じる。帯の中（再生のボタンなど）を押しても、開いたまま
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#dock')) openPop(null);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') openPop(null);
+});
+window.__app.reveal = (selector) => { // 画面のテスト用：その欄の中の物を押す前に、欄を開く
+  const pop = document.querySelector(selector)?.closest('.ppop');
+  if (pop && pop.hidden) openPop(pop.id);
+};
+
+/** アイコンの色と小さい数字を、いまの設定に合わせる（ふつうと違う設定のアイコンだけ色が付く） */
+function paintTools() {
+  setToggle(el.loopBtn, el.loop.checked);
+  const from = Number(el.loopFrom.value);
+  const to = Number(el.loopTo.value);
+  el.loopBadge.textContent = el.loop.checked && state.score && !(from === 1 && to === barCount()) ? `${Math.min(from, to)}–${Math.max(from, to)}` : '';
+  setToggle(el.metroBtn, el.metronome.checked || el.countin.checked);
+  const tempo = Number(el.tempo.value);
+  setToggle(el.speedBtn, tempo !== 100);
+  el.speedBadge.textContent = tempo !== 100 ? `${tempo}` : '';
+  const volume = Number(el.volume.value);
+  setToggle(el.volumeBtn, volume !== 100);
+  el.volumeBadge.textContent = volume !== 100 ? `${volume}` : '';
+  const n = state.files.get(el.scores.value)?.semitones ?? 0;
+  setToggle(el.keyBtn, !!state.score && n !== 0);
+  el.keyBadge.textContent = state.score && n !== 0 ? semitoneText(n) : '';
+}
 
 // ---------------------------------------------------------------- 下の再生の帯（2026-12-18。ChordTube の並べ方に寄せた）
 // 上から「現在」と「次」のコード（根音に音ごとの色）と拍の目盛り → 区間の帯（押すとそこから）と時間 → 前の小節・再生・次の小節・停止・くり返し・画面を追う
@@ -405,10 +455,6 @@ el.prevBar.addEventListener('click', () => {
 el.nextBar.addEventListener('click', () => {
   if (band.bar + 1 < barCount()) seekBar(band.bar + 1);
 });
-el.loopBtn.addEventListener('click', () => {
-  el.loop.checked = !el.loop.checked;
-  el.loop.dispatchEvent(new Event('change'));
-});
 el.followBtn.addEventListener('click', () => {
   const on = !isOn(el.followBtn);
   setToggle(el.followBtn, on);
@@ -417,7 +463,7 @@ el.followBtn.addEventListener('click', () => {
   saveSettings();
 });
 
-// 帯の高さぶん、楽譜の下をあける
+// 帯の高さぶん、楽譜の下をあける（小さい欄は、帯のすぐ上に開く）
 new ResizeObserver(() => {
   document.documentElement.style.setProperty('--dock-h', `${el.dock.offsetHeight}px`);
 }).observe(el.dock);
@@ -527,9 +573,9 @@ async function open(value, keep = null) {
     if (!keep) {
       el.loopFrom.value = '1';
       el.loopTo.value = String(barCount()); // はじめの範囲は、曲の全部（「くり返し」に印を付けるだけで、通してくり返す）
-      state.currentBar = 0;
-      el.position.textContent = '';
+      showPosition(0); // 止めていても「小節 1 / 18」と出す
     }
+    paintTools();
     const again = api.score === result.score && state.readyScore === result.score;
     api.renderScore(result.score, result.score.tracks.map((t) => t.index));
     setupBand(result.score);
@@ -572,6 +618,7 @@ function refreshTranspose() {
   el.transposeOut.disabled = !able;
   el.transposeDown.disabled = !able || n <= -MAX_SEMITONES;
   el.transposeUp.disabled = !able || n >= MAX_SEMITONES;
+  paintTools();
 }
 
 /** いまの楽譜を半音 n つ動かして、同じ小節の位置から開き直す（再生していたら続ける） */
@@ -942,7 +989,6 @@ function startPlaying() {
 
 el.play.addEventListener('click', async () => {
   if (!state.score) return;
-  if (!isPlaying() && smallScreen.matches) setFolded(true); // 鳴らし始めるときだけ。鳴っている間に「ひらく」を押したら、ひらいたままにする
   if (outputStarting) await outputStarting.promise;
   else if (!isPlaying()) markOutputStarting();
   api.playPause();
@@ -964,11 +1010,20 @@ function applyTempo() {
   const v = Number(el.tempo.value);
   el.tempoOut.textContent = `${v}%`;
   api.playbackSpeed = v / 100;
+  paintTools();
+}
+
+function applyVolume() {
+  const v = Number(el.volume.value);
+  el.volumeOut.textContent = `${v}%`;
+  api.masterVolume = v / 100;
+  paintTools();
 }
 
 /** テンポ・メトロノーム・カウントインを、画面の欄のとおりに再生側へ伝える */
 function applyPlayerSettings() {
   applyTempo();
+  applyVolume();
   api.metronomeVolume = el.metronome.checked ? 1 : 0;
   api.countInVolume = el.countin.checked ? 1 : 0;
 }
@@ -980,13 +1035,25 @@ el.tempoOut.addEventListener('click', () => {
   applyTempo();
   saveSettings();
 });
+/** 速さを 5% ずつ動かす（50〜200%） */
+function stepTempo(step) {
+  el.tempo.value = String(Math.min(200, Math.max(50, Number(el.tempo.value) + step)));
+  applyTempo();
+  saveSettings();
+}
+el.tempoDown.addEventListener('click', () => stepTempo(-5));
+el.tempoUp.addEventListener('click', () => stepTempo(5));
+el.volume.addEventListener('input', applyVolume);
+el.volume.addEventListener('change', saveSettings);
 
 el.metronome.addEventListener('change', () => {
   api.metronomeVolume = el.metronome.checked ? 1 : 0;
+  paintTools();
   saveSettings();
 });
 el.countin.addEventListener('change', () => {
   api.countInVolume = el.countin.checked ? 1 : 0;
+  paintTools();
   saveSettings();
 });
 
@@ -1021,7 +1088,7 @@ function renderParts() {
   for (const name of partNames(state.score)) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'btn part-btn';
+    b.className = 'part-btn';
     b.textContent = name;
     b.setAttribute('aria-pressed', String(!state.mutedParts.has(name)));
     b.addEventListener('click', () => {
@@ -1081,6 +1148,7 @@ function lastBeatOf(barIndex) {
 
 function applyLoop() {
   if (!state.score || !api.tickCache) return;
+  paintTools();
   if (!el.loop.checked) {
     api.playbackRange = null;
     api.isLooping = false;
@@ -1101,6 +1169,7 @@ function applyLoop() {
   api.playbackRange = { startTick, endTick };
   api.isLooping = true;
   highlightLoop(from, to);
+  paintTools();
   if (api.tickPosition < startTick || api.tickPosition >= endTick) api.tickPosition = startTick;
 }
 
@@ -1129,7 +1198,6 @@ api.postRenderFinished.on(() => {
 });
 
 el.loop.addEventListener('change', () => {
-  setToggle(el.loopBtn, el.loop.checked);
   applyLoop();
   saveSettings();
 });
@@ -1256,7 +1324,8 @@ if ('serviceWorker' in navigator) {
 // 枠の中（コード進行練習補助のタブ）で開いているときは、PDF のページへの行き来を出さない（タブで切り替える）
 if (window.top === window.self) el.toPdf.hidden = false;
 
-updateScrollOffset();
+el.volumeOut.textContent = `${el.volume.value}%`;
+paintTools();
 refreshSlotOptions();
 setActiveSlot('A');
 // 残しておいてもらえるように頼む（断られても、そのまま使える）

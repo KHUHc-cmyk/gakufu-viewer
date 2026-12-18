@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from './server.js';
+import { usePanels } from './panels.js';
 import { root, readText } from '../test/helpers.js';
 
 let server;
@@ -23,7 +24,7 @@ after(async () => {
 const AURA = { name: 'aura_lea_jazz.musicxml', mimeType: 'application/xml', buffer: Buffer.from(readText('samples/aura_lea_jazz.musicxml')) };
 
 async function openAura(width, height) {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = usePanels(await browser.newPage({ viewport: { width, height } }));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(baseUrl);
@@ -81,9 +82,12 @@ test('帯：「現在」と「次」にコード名が出て、根音に色が�
   await page.close();
 });
 
-test('帯：くり返しのボタンは、上の「くり返し」と同じ。画面を追うは入り切りできて覚える', async () => {
+test('帯：くり返しのアイコンで欄が開き、入り切りがアイコンの色に出る。画面を追うは入り切りできて覚える', async () => {
   const { page } = await openAura(820, 1180);
   await page.click('#loop-btn');
+  assert.equal(await page.isVisible('#pop-loop'), true);
+  assert.equal(await page.isChecked('#loop'), false);
+  await page.click('#loop');
   assert.equal(await page.isChecked('#loop'), true);
   assert.equal(await page.getAttribute('#loop-btn', 'aria-pressed'), 'true');
   await page.click('#loop');
@@ -102,7 +106,7 @@ for (const [width, height] of [[375, 629], [812, 375], [1180, 820]]) {
   test(`帯：幅 ${width}×${height} で、ボタンが1画面に収まり、横にはみ出さない`, async () => {
     const { page } = await openAura(width, height);
     const out = await page.evaluate(() => {
-      const ids = ['prev-bar', 'play', 'next-bar', 'stop', 'loop-btn', 'follow-btn', 'position'];
+      const ids = ['prev-bar', 'play', 'next-bar', 'stop', 'loop-btn', 'follow-btn', 'metro-btn', 'speed-btn', 'volume-btn', 'key-btn', 'set-btn', 'position'];
       return ids.filter((id) => {
         const r = document.getElementById(id).getBoundingClientRect();
         return r.width === 0 || r.left < 0 || r.right > window.innerWidth + 0.5 || r.bottom > window.innerHeight + 0.5;

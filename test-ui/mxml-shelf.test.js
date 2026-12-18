@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from './server.js';
+import { usePanels } from './panels.js';
 import { root, readText, incomingHash } from '../test/helpers.js';
 
 let server;
@@ -29,7 +30,7 @@ const BROKEN = xml('こわれた.musicxml', '<score-partwise><part>');
 async function withPage(size, run) {
   const context = await browser.newContext({ viewport: size });
   try {
-    const page = await context.newPage();
+    const page = usePanels(await context.newPage());
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const outside = [];
@@ -213,7 +214,7 @@ test('楽譜の本棚：受け取った楽譜は、自分では入らず、「�
 test('楽譜の本棚：保存できない端末でも、楽譜は開けて、そう知らせる', async () => {
   const context = await browser.newContext({ viewport: TABLET });
   try {
-    const page = await context.newPage();
+    const page = usePanels(await context.newPage());
     await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
     await page.goto(baseUrl);
     await waitEmpty(page);

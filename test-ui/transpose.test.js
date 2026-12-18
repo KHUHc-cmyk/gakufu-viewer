@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from './server.js';
+import { usePanels } from './panels.js';
 import { root, readText } from '../test/helpers.js';
 
 let server;
@@ -28,7 +29,7 @@ const BROKEN = xml('こわれた.musicxml', '<score-partwise><part>');
 async function withPage(run, size = { width: 820, height: 1180 }) {
   const context = await browser.newContext({ viewport: size });
   try {
-    const page = await context.newPage();
+    const page = usePanels(await context.newPage());
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(baseUrl);
@@ -70,16 +71,17 @@ test('移調：楽譜を開く前は押せない。上げるとカポ、下げ�
   assert.equal(await firstPitch(page), base - 2);
 }));
 
-test('移調：6つで止まる。たたんでも、カポの数は見える', () => withPage(async (page) => {
+test('移調：6つで止まる。欄を閉じても、アイコンに数が出る', () => withPage(async (page) => {
   await page.setInputFiles('#file', [AURA]);
   await waitKey(page, 0, 3);
   for (let i = 0; i < 6; i++) await page.click('#transpose-up');
   await waitKey(page, 6, -3);
   assert.equal(await page.isDisabled('#transpose-up'), true);
-  await page.click('#fold');
-  assert.equal(await page.isVisible('#transpose-up'), false);
-  assert.equal(await page.isVisible('#capo'), true);
   assert.equal(await capo(page), 'カポ6');
+  await page.click('#key-btn');
+  assert.equal(await page.isVisible('#transpose-up'), false);
+  assert.equal(await page.textContent('#key-badge'), '+6');
+  assert.equal(await page.getAttribute('#key-btn', 'aria-pressed'), 'true');
 }));
 
 test('移調：同じ小節の位置と、くり返しの範囲が残る。再生中なら続ける', () => withPage(async (page) => {
@@ -136,6 +138,8 @@ test('移調：iPhone の幅でも、横にはみ出さない', () => withPage(a
   await page.click('#transpose-down');
   await waitKey(page, -1, -4);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  // 欄は開くときに少し動く（0.16 秒）。動き終わってから測る
+  await page.waitForFunction(() => document.getAnimations().length === 0);
   const box = await page.locator('#transpose-up').boundingBox();
-  assert.ok(box.x + box.width <= 375 && box.height >= 44 && box.width >= 44);
+  assert.ok(box.x + box.width <= 375 && box.height >= 44 && box.width >= 44, JSON.stringify(box));
 }, { width: 375, height: 700 }));

@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from './server.js';
+import { usePanels } from './panels.js';
 import { root, makeMxl, readText, incomingHash } from '../test/helpers.js';
 
 let server;
@@ -43,7 +44,7 @@ async function openDefaults(page) {
  * empty を true にすると、何も開かずに「ファイルを選ぶ」の知らせが出た所で返す。
  */
 async function openPage(width, height, colorScheme = 'light', hash = '', empty = false) {
-  const page = await browser.newPage({ viewport: { width, height }, colorScheme });
+  const page = usePanels(await browser.newPage({ viewport: { width, height }, colorScheme }));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // 外へ出る通信が無いことを確かめる
@@ -283,35 +284,74 @@ test('楽譜の大きさを変えても、小節の数が合い、横にはみ�
   await page.close();
 });
 
-test('操作の欄をたたむと、再生の行だけが残り、ひらくと戻る', async () => {
-  const { page } = await openPage(820, 1180);
-  const barHeight = () => page.evaluate(() => document.getElementById('toolbar').offsetHeight);
-  const open = await barHeight();
-  await page.click('#fold');
-  assert.equal(await page.textContent('#fold'), 'ひらく');
-  assert.ok((await barHeight()) < open / 2, 'たたむと半分より低くなる');
-  assert.equal(await page.isVisible('#play'), true);
-  assert.equal(await page.isVisible('#tempo'), true);
-  assert.equal(await page.isVisible('#loop'), false);
-  assert.equal(await page.isVisible('#scores'), false);
+test('上に貼り付く欄は無い。帯のアイコンで小さい欄が開き、同じアイコン・楽譜を押すと閉じる', async () => {
+  const { page, errors } = await openPage(820, 1180);
+  assert.equal(await page.evaluate(() => document.getElementById('toolbar')), null);
+  // ページの頭は、スクロールで流れる
+  await page.evaluate(() => window.scrollTo(0, 600));
+  assert.ok(await page.evaluate(() => document.getElementById('head').getBoundingClientRect().bottom < 0));
+  for (const [button, pop] of [['#loop-btn', '#pop-loop'], ['#metro-btn', '#pop-metro'], ['#speed-btn', '#pop-speed'], ['#volume-btn', '#pop-volume'], ['#key-btn', '#pop-key'], ['#set-btn', '#pop-set']]) {
+    await page.click(button);
+    assert.equal(await page.isVisible(pop), true, pop);
+    assert.equal(await page.getAttribute(button, 'aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.ppop:not([hidden])').length), 1, '開くのは1つだけ');
+    // 欄は帯のすぐ上に収まる
+    const box = await page.evaluate((id) => {
+      const r = document.querySelector(id).getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, right: r.right, dock: document.getElementById('dock').getBoundingClientRect().top };
+    }, pop);
+    assert.ok(box.top >= 0 && box.bottom <= box.dock + 0.5 && box.right <= 820, JSON.stringify(box));
+  }
+  await page.click('#set-btn');
+  assert.equal(await page.isVisible('#pop-set'), false);
+  // 再生を押しても開いたまま。楽譜を押すと閉じる
+  await page.click('#speed-btn');
   await page.click('#play');
   await page.waitForFunction(() => document.getElementById('play').dataset.state === 'playing');
-  await page.click('#stop');
-  await page.click('#fold');
-  assert.equal(await page.textContent('#fold'), 'たたむ');
-  assert.equal(await barHeight(), open);
-  assert.equal(await page.isVisible('#loop'), true);
+  assert.equal(await page.isVisible('#pop-speed'), true);
+  await page.click('#play');
+  await tapBar(page, 2);
+  assert.equal(await page.isVisible('#pop-speed'), false);
+  assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('読めないファイルは、たたんでいても知らせが見える', async () => {
+test('速さ・音量・移調のアイコンは、ふつうと違うときだけ色と数字が付く', async () => {
+  const { page } = await openPage(820, 1180);
+  for (const id of ['#speed-btn', '#volume-btn', '#key-btn', '#metro-btn', '#loop-btn']) assert.equal(await page.getAttribute(id, 'aria-pressed'), 'false', id);
+  await page.click('#tempo-down');
+  await page.click('#tempo-down');
+  assert.equal(await page.textContent('#tempo-out'), '90%');
+  assert.equal(await page.textContent('#speed-badge'), '90');
+  assert.equal(await page.getAttribute('#speed-btn', 'aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => window.__app.api.playbackSpeed), 0.9);
+  await page.click('#tempo-out');
+  assert.equal(await page.textContent('#speed-badge'), '');
+  await page.fill('#volume', '60');
+  await page.dispatchEvent('#volume', 'input');
+  assert.equal(await page.textContent('#volume-out'), '60%');
+  assert.equal(await page.textContent('#volume-badge'), '60');
+  assert.equal(await page.evaluate(() => window.__app.api.masterVolume), 0.6);
+  await page.check('#countin');
+  assert.equal(await page.getAttribute('#metro-btn', 'aria-pressed'), 'true');
+  await page.fill('#loop-to', '6');
+  await page.check('#loop');
+  assert.equal(await page.textContent('#loop-badge'), '1–6');
+  assert.equal(await page.getAttribute('#loop-btn', 'aria-pressed'), 'true');
+  await page.close();
+});
+
+test('読めないファイルや再生の不具合は、ページの頭が見えなくても、帯の上に知らせが出る', async () => {
   const { page } = await openPage(820, 1180);
   await page.setInputFiles('#file', { name: 'こわれた.musicxml', mimeType: 'application/xml', buffer: Buffer.from('<score-partwise>') });
   await page.waitForFunction(() => document.getElementById('status').textContent.includes('読めませんでした'));
-  await page.click('#fold');
-  assert.equal(await page.isVisible('#status'), false);
+  assert.equal(await page.isVisible('#toast'), true);
+  await page.click('#toast');
+  assert.equal(await page.isVisible('#toast'), false);
+  await page.evaluate(() => window.scrollTo(0, 600));
   await page.evaluate(() => window.__app.api.error.trigger(new Error('試験')));
-  assert.equal(await page.isVisible('#status'), true);
+  assert.equal(await page.isVisible('#toast'), true);
+  assert.match(await page.textContent('#toast'), /うまく動きませんでした/);
   assert.match(await page.textContent('#status'), /うまく動きませんでした/);
   await page.close();
 });
@@ -627,7 +667,7 @@ test('131小節の長い楽譜：開けて、全部の小節が並び、横に�
 });
 
 test('再生の直後に止めても、エラーにならず、音の出口が残らない', async () => {
-  const page = await browser.newPage({ viewport: { width: 820, height: 1180 } });
+  const page = usePanels(await browser.newPage({ viewport: { width: 820, height: 1180 } }));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // つながったままの音の出口（AudioWorkletNode）を数える
@@ -718,16 +758,12 @@ test('鳴らすパート：1パートの楽譜では出ず、2パートの楽譜
 
   await page.click('#parts-all');
   assert.deepEqual(await partStates(page), ['Flute:true', 'Guitar:true']);
-
-  // たたむと、この行も消える
-  await page.click('#fold');
-  assert.equal(await page.isVisible('#parts'), false);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
 test('鳴らすパート：ボタンで消したパートの音だけが出なくなる', async () => {
-  const page = await browser.newPage({ viewport: { width: 820, height: 1180 } });
+  const page = usePanels(await browser.newPage({ viewport: { width: 820, height: 1180 } }));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // 音の出口に測る部品（AnalyserNode）をつないで、出ている音を確かめる
@@ -822,7 +858,7 @@ test('鳴らすパート：ボタンで消したパートの音だけが出な�
 
 test('オフライン：一度開けば、電波が無くても、ページが開き、ファイルを開いて再生できる', async () => {
   const context = await browser.newContext({ viewport: { width: 820, height: 1180 } });
-  const page = await context.newPage();
+  const page = usePanels(await context.newPage());
   await page.goto(baseUrl);
   await openDefaults(page);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null || document.getElementById('offline').textContent !== '');
@@ -847,7 +883,7 @@ test('新しい版：保存済みでも、電波があれば、開き直した1�
   const overrides = new Map();
   const { server: second, url } = await startServer(root, 0, overrides);
   const context = await browser.newContext({ viewport: { width: 820, height: 1180 } });
-  const page = await context.newPage();
+  const page = usePanels(await context.newPage());
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // 途中で落ちても、サーバーと画面を閉じる（閉じないと、テストが終わらない）

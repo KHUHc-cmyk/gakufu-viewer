@@ -1,8 +1,9 @@
-// 小さい画面（iPhone の縦と横）で、再生中の楽譜が操作の欄にかくれないことのテスト（Playwright の Chromium）。npm run test:ui
+// 小さい画面（iPhone の縦と横）で、再生中の楽譜が下の帯にかくれないことのテスト（2026-12-18：上の欄をやめ、帯だけにした）（Playwright の Chromium）。npm run test:ui
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from './server.js';
+import { usePanels } from './panels.js';
 import { root, readText } from '../test/helpers.js';
 
 let server;
@@ -24,7 +25,7 @@ const AURA = { name: 'aura_lea_jazz.musicxml', mimeType: 'application/xml', buff
 async function withPage(width, height, run) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
   try {
-    const page = await context.newPage();
+    const page = usePanels(await context.newPage());
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(baseUrl);
@@ -39,51 +40,42 @@ async function withPage(width, height, run) {
   }
 }
 
-const barHeight = (page) => page.evaluate(() => document.getElementById('toolbar').offsetHeight);
+const dockHeight = (page) => page.evaluate(() => document.getElementById('dock').offsetHeight);
 const playing = (page, state) => page.waitForFunction((s) => document.getElementById('play').dataset.state === s, state);
 
-/** いまの小節の印が、操作の欄の下から始まり、高さの8割以上が画面に入るまで待つ（段の高さは、端末の字の形で数 px 変わる。横向きは余りが少ない） */
+/** いまの小節の印が、画面の上から始まり、高さの8割以上が帯より上に入るまで待つ（段の高さは、端末の字の形で数 px 変わる。横向きは余りが少ない） */
 async function cursorInView(page) {
   let seen = null;
   for (let i = 0; i < 75; i++) {
     seen = await page.evaluate(() => {
-      const bar = document.getElementById('toolbar').getBoundingClientRect();
+      const dock = document.getElementById('dock').getBoundingClientRect();
       const c = document.querySelector('.at-cursor-bar')?.getBoundingClientRect();
-      return c ? { barBottom: bar.bottom, top: c.top, height: c.height, screen: window.innerHeight } : null;
+      return c ? { top: c.top, height: c.height, dockTop: dock.top } : null;
     });
-    if (seen && seen.height > 50 && seen.top >= seen.barBottom - 2 && seen.screen - seen.top >= seen.height * 0.8) return;
+    if (seen && seen.height > 50 && seen.top >= -2 && seen.dockTop - seen.top >= seen.height * 0.8) return;
     await page.waitForTimeout(200);
   }
   assert.fail(`いまの小節が見えない：${JSON.stringify(seen)}`);
 }
 
-for (const [name, width, height, rows] of [['縦', 375, 629, 2], ['タブの枠の中の縦', 375, 525, 2], ['横', 812, 331, 1]]) {
-  test(`小さい画面（iPhone の${name}）：再生を押すと欄がたたまれ、いまの小節が見える`, () => withPage(width, height, async (page) => {
-    assert.ok((await barHeight(page)) <= Math.ceil(height * 0.6), 'ひらいていても、欄は画面の6割まで');
-    assert.equal(await page.isVisible('#loop'), true);
+// 帯の高さの上限：縦は2行のボタン（約 190px）、横は1行（約 55px）
+for (const [name, width, height, most] of [['縦', 375, 629, 200], ['タブの枠の中の縦', 375, 525, 200], ['横', 812, 331, 60]]) {
+  test(`小さい画面（iPhone の${name}）：帯は ${most}px まで。再生すると、いまの小節が見える`, () => withPage(width, height, async (page) => {
+    assert.ok((await dockHeight(page)) <= most, `帯の高さ ${await dockHeight(page)}`);
     await page.click('#play');
     await playing(page, 'playing');
-    assert.equal(await page.textContent('#fold'), 'ひらく');
-    assert.ok((await barHeight(page)) <= rows * 52 + 10, `たたんだ欄は ${rows} 行`);
     await cursorInView(page);
-    await page.waitForFunction(() => document.getElementById('position').textContent !== ''); // 小節の番号は、最初の音が鳴ってから出る
-    for (const id of ['#play', '#stop', '#tempo', '#tempo-out', '#position', '#fold']) assert.equal(await page.isVisible(id), true, id);
+    await page.waitForFunction(() => document.getElementById('position').textContent !== '');
+    for (const id of ['#play', '#stop', '#position', '#speed-btn', '#metro-btn', '#loop-btn', '#set-btn']) assert.equal(await page.isVisible(id), true, id);
+    // 小さい欄も画面に収まる（横は高さが足りないので、欄の中で動かす）
+    await page.click('#loop-btn');
+    const box = await page.evaluate(() => {
+      const r = document.getElementById('pop-loop').getBoundingClientRect();
+      return { top: r.top, left: r.left, right: r.right, dock: document.getElementById('dock').getBoundingClientRect().top, w: window.innerWidth };
+    });
+    assert.ok(box.top >= 0 && box.left >= 0 && box.right <= box.w && box.top < box.dock, JSON.stringify(box));
   }));
 }
-
-test('小さい画面：鳴っている間にひらいたら、ひらいたまま。一時停止でも変わらず、次の再生でたたむ', () => withPage(375, 629, async (page) => {
-  await page.click('#play');
-  await playing(page, 'playing');
-  await page.click('#fold');
-  await page.waitForTimeout(500);
-  assert.equal(await page.textContent('#fold'), 'たたむ');
-  await page.click('#play');
-  await playing(page, 'stopped');
-  assert.equal(await page.textContent('#fold'), 'たたむ');
-  await page.click('#play');
-  await playing(page, 'playing');
-  assert.equal(await page.textContent('#fold'), 'ひらく');
-}));
 
 // 2026-12-18：再生のボタンは下の帯へ移した。小節の数は、帯のボタンの行の右に出る
 test('小さい画面：小節の番号が3けたでも、下の帯のボタンの行が1行に収まり、はみ出さない', () => withPage(375, 629, async (page) => {
@@ -102,12 +94,12 @@ test('小さい画面：小節の番号が3けたでも、下の帯のボタン�
 }));
 
 for (const [name, width, height] of [['縦', 820, 1106], ['横', 1180, 746], ['タブの枠の中の横', 1180, 676]]) {
-  test(`iPad の${name}：再生を押しても、欄はひらいたまま`, () => withPage(width, height, async (page) => {
-    const open = await barHeight(page);
+  test(`iPad の${name}：帯は1段のボタンで、再生すると、いまの小節が見える`, () => withPage(width, height, async (page) => {
+    assert.ok((await dockHeight(page)) <= 200, `帯の高さ ${await dockHeight(page)}`);
+    const rows = await page.evaluate(() => Math.abs(document.getElementById('play').getBoundingClientRect().top - document.getElementById('set-btn').getBoundingClientRect().top) < 20);
+    assert.equal(rows, true, '再生とアイコンが同じ行');
     await page.click('#play');
     await playing(page, 'playing');
     await cursorInView(page);
-    assert.equal(await page.textContent('#fold'), 'たたむ');
-    assert.equal(await barHeight(page), open);
   }));
 }
