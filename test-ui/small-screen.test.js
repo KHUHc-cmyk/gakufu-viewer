@@ -85,16 +85,20 @@ test('小さい画面：鳴っている間にひらいたら、ひらいたま�
   assert.equal(await page.textContent('#fold'), 'ひらく');
 }));
 
-test('小さい画面：小節の番号が3けたでも、再生の行の「ひらく」が1行目の右に残る', () => withPage(375, 629, async (page) => {
-  await page.click('#fold');
+// 2026-12-18：再生のボタンは下の帯へ移した。小節の数は、帯のボタンの行の右に出る
+test('小さい画面：小節の番号が3けたでも、下の帯のボタンの行が1行に収まり、はみ出さない', () => withPage(375, 629, async (page) => {
   const place = await page.evaluate(() => {
-    document.getElementById('play').textContent = '一時停止';
-    document.getElementById('position').textContent = '小節 100 / 120';
-    const top = (id) => document.getElementById(id).getBoundingClientRect().top;
-    return { play: top('play'), fold: top('fold'), tempo: top('tempo-out') };
+    const word = document.createElement('span');
+    word.className = 'pos-word';
+    word.textContent = '小節 ';
+    document.getElementById('position').replaceChildren(word, '100 / 120');
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    const play = box('play');
+    const pos = box('position');
+    return { playMid: play.top + play.height / 2, posMid: pos.top + pos.height / 2, posRight: pos.right, width: window.innerWidth };
   });
-  assert.equal(place.fold, place.play);
-  assert.ok(place.tempo > place.play);
+  assert.ok(Math.abs(place.playMid - place.posMid) < 4, JSON.stringify(place));
+  assert.ok(place.posRight <= place.width, JSON.stringify(place));
 }));
 
 for (const [name, width, height] of [['縦', 820, 1106], ['横', 1180, 746], ['タブの枠の中の横', 1180, 676]]) {

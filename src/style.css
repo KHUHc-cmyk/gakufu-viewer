@@ -103,15 +103,93 @@ a.btn { text-decoration: none; white-space: nowrap; }
 @media (max-width: 599px), (max-height: 499px) {
   .bar { max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
 }
-/* 縦のせまい画面：再生の行を2行に収める（1行目＝再生・停止・小節・たたむ、2行目＝テンポ・カポ） */
+/* 縦のせまい画面：上の行は、テンポ・カポ・たたむ（再生のボタンは下の帯へ移した。2026-12-18） */
 @media (max-width: 599px) {
-  #play { min-width: 96px; }
   body:not(.pdf) .main { column-gap: 8px; }
-  #stop { padding: 0 12px; }
-  body:not(.pdf) .main .position { margin-left: auto; }
-  body:not(.pdf) .main .fold { margin-left: 0; }
-  body:not(.pdf) .main .tempo { order: 1; flex: 1 1 200px; }
-  body:not(.pdf) .main .capo { order: 2; }
+  body:not(.pdf) .main .tempo { flex: 1 1 200px; }
+}
+
+/* 下の再生の帯（2026-12-18。ChordTube の並べ方に寄せた：現在と次のコード → 区間の帯と時間 → 前の小節・再生・次の小節……）。
+   根音の色は、コード進行練習補助の小節と同じ（音ごとに12色） */
+:root {
+  --pc-0: lab(50% 47.6 24.8); --pc-1: lab(55% 31.4 45.2); --pc-2: lab(58% 4.8 54.2); --pc-3: lab(55% -26.2 48.9);
+  --pc-4: lab(50% -39.2 27.4); --pc-5: lab(50% -35.9 11.6); --pc-6: lab(50% -28.6 -11.3); --pc-7: lab(45% -4.5 -41.4);
+  --pc-8: lab(42% 10.7 -48.2); --pc-9: lab(42% 37.5 -51.6); --pc-10: lab(45% 48.3 -33.7); --pc-11: lab(48% 51.2 -1.9);
+  --accent-soft: rgba(10, 100, 216, 0.14);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pc-0: lab(64.6% 47.6 24.8); --pc-1: lab(72.4% 31.4 45.2); --pc-2: lab(81.3% 4.8 54.2); --pc-3: lab(76.5% -26.2 48.9);
+    --pc-4: lab(68.8% -39.2 27.4); --pc-5: lab(71.6% -35.9 11.6); --pc-6: lab(72.1% -28.6 -11.3); --pc-7: lab(60.7% -4.5 -41.4);
+    --pc-8: lab(53.3% 10.7 -48.2); --pc-9: lab(55.4% 37.5 -51.6); --pc-10: lab(59.8% 48.3 -33.7); --pc-11: lab(62.2% 51.2 -1.9);
+    --accent-soft: rgba(76, 155, 255, 0.22);
+  }
+}
+#score-wrap { padding-bottom: calc(var(--dock-h, 180px) + 24px); }
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  background: var(--bar-bg); border-top: 1px solid var(--line);
+  padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.dock-in { max-width: 900px; margin: 0 auto; }
+.pnow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 12px; padding: 0 2px; }
+.pnow.empty { display: none; }
+.plab { display: block; font-size: 11px; color: var(--muted); line-height: 1.3; }
+.pname { font-weight: 800; line-height: 1.15; white-space: nowrap; }
+.pcur { min-width: 0; overflow: hidden; }
+.pcur .pname { font-size: 28px; }
+.pnext { text-align: right; opacity: 0.7; }
+.pnext .pname { font-size: 18px; }
+.pbeats { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 6px; }
+.pbeats span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.pbeats span.on { background: var(--accent); }
+.pline { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.pstrip { position: relative; flex: 1; min-width: 0; display: flex; height: 28px; border-radius: 6px; background: var(--btn-bg); overflow: hidden; }
+.pseg { position: relative; z-index: 1; min-width: 0; padding: 0 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.pseg + .pseg { border-left: 1px solid var(--line); }
+.pseg.now { color: var(--fg); font-weight: 600; }
+.pfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent-soft); pointer-events: none; }
+.phead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; z-index: 2; }
+.ptime { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pctl { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+.pico { width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.pico svg { width: 24px; height: 24px; fill: currentColor; }
+.pico.tog { color: var(--muted); }
+.pico.tog.on { color: var(--accent); background: var(--accent-soft); }
+.pico:disabled, .pplay:disabled { opacity: 0.4; cursor: default; }
+.pplay { width: 56px; height: 56px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: inline-flex; align-items: center; justify-content: center; margin: 0 4px; cursor: pointer; }
+.pplay svg { width: 28px; height: 28px; fill: currentColor; }
+.pplay .i-pause, .pplay[data-state="playing"] .i-play { display: none; }
+.pplay[data-state="playing"] .i-pause { display: block; }
+.psep { width: 1px; height: 24px; background: var(--line); margin: 0 6px; flex: none; }
+.pctl .position { margin-left: auto; padding-left: 8px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* 高さの低い画面（iPhone の横）：帯を1行にする（現在のコード・前・再生・次・区間の帯・くり返し・画面を追う） */
+@media (max-height: 499px) {
+  .dock { padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .dock-in { display: flex; align-items: center; gap: 6px; max-width: none; }
+  .pnow { display: block; order: 1; flex: 0 1 120px; min-width: 64px; }
+  .pnow .plab, .pnext, .pbeats { display: none; }
+  .pcur .pname { font-size: 22px; }
+  .pctl { display: contents; }
+  .pline { order: 3; flex: 1 1 auto; margin: 0; min-width: 120px; }
+  #prev-bar, #play, #next-bar, #stop { order: 2; }
+  .psep { display: none; }
+  #loop-btn, #follow-btn { order: 4; }
+  .pctl .position { order: 5; margin-left: 0; }
+  .pplay { width: 46px; height: 46px; margin: 0; }
+  .pico { width: 40px; height: 40px; }
+  .ptime { display: none; }
+}
+/* 縦のせまい画面（iPhone の縦）：ボタンの行を1行に収める（「小節」の字を省き、間をつめる） */
+@media (max-width: 599px) {
+  .pctl { gap: 2px; }
+  .pico { width: 40px; height: 40px; }
+  .pplay { width: 52px; height: 52px; }
+  .psep { display: none; }
+  .pctl .position { font-size: 13px; padding-left: 4px; }
+  .pos-word { display: none; }
+  .pcur .pname { font-size: 24px; }
 }
 
 /* 本棚（2つのページで使う。PDF のページでは、しおり・セットリストの欄にも使う） */

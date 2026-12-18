@@ -78,6 +78,9 @@ function overflow(page) {
 async function tapBar(page, index) {
   const p = await page.evaluate((i) => {
     const bar = window.__app.api.renderer.boundsLookup.staffSystems.flatMap((s) => s.bars).find((b) => b.index === i).realBounds;
+    // 下の再生の帯（画面の下に固定）に隠れないよう、その小節を画面の真ん中あたりへ動かしてから押す
+    const top = document.querySelector('.at-surface').getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, Math.max(0, top + bar.y + bar.h / 2 - window.innerHeight / 2));
     const r = document.querySelector('.at-surface').getBoundingClientRect();
     return { x: r.left + bar.x + bar.w / 2, y: r.top + bar.y + bar.h / 2 };
   }, index);

@@ -5,6 +5,7 @@ import { readIncoming, safeBackUrl } from './incoming.js';
 import * as store from './mxml-store.js';
 import { MAX_SEMITONES, clampSemitones, capoText, semitoneText } from './transpose.js';
 import { findInShelf } from './pdf-shelf.js';
+import { barStarts, chordEvents, chordIndexAt, chordParts, clockText, prevBarTarget, sectionSegments, stripPosition } from './chords.js';
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -49,6 +50,20 @@ const el = {
   shelfList: $('shelf-list'),
   slotButtons: [...document.querySelectorAll('.slot-btn')],
   slotSelects: [...document.querySelectorAll('.slot select')],
+  // 下の再生の帯
+  dock: $('dock'),
+  pnow: $('pnow'),
+  chordNow: $('chord-now'),
+  chordNext: $('chord-next'),
+  beats: $('pbeats'),
+  strip: $('pstrip'),
+  fill: $('pfill'),
+  head: $('phead'),
+  time: $('ptime'),
+  prevBar: $('prev-bar'),
+  nextBar: $('next-bar'),
+  loopBtn: $('loop-btn'),
+  followBtn: $('follow-btn'),
 };
 
 const PlayerState = alphaTab.synth.PlayerState;
@@ -74,6 +89,13 @@ function setBackUrl(url) {
   else el.back.removeAttribute('href');
 }
 
+/** 帯の入り切りのボタン（くり返し・画面を追う） */
+function setToggle(button, on) {
+  button.classList.toggle('on', on);
+  button.setAttribute('aria-pressed', String(on));
+}
+const isOn = (button) => button.getAttribute('aria-pressed') === 'true';
+
 function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
@@ -90,6 +112,7 @@ function saveSettings() {
       metronome: el.metronome.checked,
       countin: el.countin.checked,
       loop: el.loop.checked,
+      follow: isOn(el.followBtn),
       zoom: el.zoom.value,
       shelfOrder: el.shelfOrder.value,
       backUrl,
@@ -106,6 +129,8 @@ function saveSettings() {
   el.metronome.checked = saved.metronome === true;
   el.countin.checked = saved.countin === true;
   el.loop.checked = saved.loop === true; // 範囲は覚えない（楽譜を開くたびに、曲の全部に戻る）
+  setToggle(el.loopBtn, el.loop.checked);
+  setToggle(el.followBtn, saved.follow !== false); // はじめは、鳴っている所へ画面を動かす（今までと同じ）
   if ([...el.zoom.options].some((o) => o.value === saved.zoom)) el.zoom.value = saved.zoom;
   if ([...el.shelfOrder.options].some((o) => o.value === saved.shelfOrder)) el.shelfOrder.value = saved.shelfOrder;
   setBackUrl(safeBackUrl(saved.backUrl));
@@ -157,7 +182,7 @@ const api = new alphaTab.AlphaTabApi(el.score, {
     enableCursor: true,
     enableUserInteraction: false, // 小節タップは自前で扱う
     scrollElement: document.scrollingElement,
-    scrollMode: alphaTab.ScrollMode.Continuous,
+    scrollMode: isOn(el.followBtn) ? alphaTab.ScrollMode.Continuous : alphaTab.ScrollMode.Off,
     scrollOffsetY: -120,
   },
 });
@@ -199,9 +224,14 @@ function refreshButtons() {
   const ready = !!state.score && state.playerReady;
   el.play.disabled = !ready;
   el.stop.disabled = !ready;
+  el.prevBar.disabled = !ready;
+  el.nextBar.disabled = !ready;
   const playing = ready && isPlaying();
-  el.play.textContent = playing ? '一時停止' : '再生';
+  const label = playing ? '一時停止' : '再生';
+  el.play.querySelector('.vh').textContent = label; // 丸いボタンは絵だけ。読み上げとテストは、この字を見る
+  el.play.title = label;
   el.play.dataset.state = playing ? 'playing' : 'stopped';
+  paintBand();
 }
 
 function barCount() {
@@ -210,7 +240,11 @@ function barCount() {
 
 function showPosition(barIndex) {
   state.currentBar = barIndex;
-  el.position.textContent = `小節 ${barIndex + 1} / ${barCount()}`;
+  // 「小節」の字は、せまい画面では隠す（style.css の .pos-word）。読み上げとテストは、字のまま「小節 3 / 18」
+  const word = document.createElement('span');
+  word.className = 'pos-word';
+  word.textContent = '小節 ';
+  el.position.replaceChildren(word, `${barIndex + 1} / ${barCount()}`);
 }
 
 /** 操作の欄をたたんで、楽譜を広く見せる（再生・停止・テンポの行だけ残す） */
@@ -236,6 +270,157 @@ function updateScrollOffset() {
   api.updateSettings();
 }
 new ResizeObserver(updateScrollOffset).observe(el.toolbar);
+
+// ---------------------------------------------------------------- 下の再生の帯（2026-12-18。ChordTube の並べ方に寄せた）
+// 上から「現在」と「次」のコード（根音に音ごとの色）と拍の目盛り → 区間の帯（押すとそこから）と時間 → 前の小節・再生・次の小節・停止・くり返し・画面を追う
+
+const band = {
+  events: [], // 楽譜のコード名（chords.js の chordEvents）
+  starts: [0], // 小節の頭の位置
+  segs: [], // 区間の帯の区切り
+  bar: 0, // いまの小節（0 始まり）
+  fraction: 0, // 小節の中の位置（0〜1）
+  time: null, // [経った時間, 全体]（ミリ秒。alphaTab の知らせから）
+  frame: 0,
+};
+
+/** 楽譜を開いたとき（null なら、閉じたとき）に、帯の中身を作り直す */
+function setupBand(score) {
+  band.events = score ? chordEvents(score) : [];
+  band.starts = score ? barStarts(score) : [0];
+  band.segs = score ? sectionSegments(score) : [];
+  band.bar = 0;
+  band.fraction = 0;
+  band.time = null;
+  el.pnow.classList.toggle('empty', !band.events.length); // コード名の無い楽譜では、コードの段を出さない
+  el.strip.querySelectorAll('.pseg').forEach((b) => b.remove());
+  for (const s of band.segs) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pseg';
+    b.style.flex = `${s.share} 1 0`;
+    b.textContent = s.label;
+    b.dataset.bar = String(s.from);
+    b.setAttribute('aria-label', `${s.label ? `${s.label}（${s.from + 1}小節目）` : `${s.from + 1}小節目`}から`);
+    el.strip.insertBefore(b, el.fill);
+  }
+  el.chordNow.dataset.name = el.chordNext.dataset.name = ' '; // 名前は前後の空白を落としてあるので、空白1つとは重ならない（次の fillChord で必ず描き直す）
+  paintBand();
+}
+
+/** コード名を、根音とベース音に色を付けて入れる（字は楽譜のまま） */
+function fillChord(node, name) {
+  if (node.dataset.name === (name ?? '')) return;
+  node.dataset.name = name ?? '';
+  node.textContent = '';
+  const parts = name ? chordParts(name) : null;
+  if (!parts) {
+    node.textContent = name || '―';
+    return;
+  }
+  const colored = (text, pc) => {
+    const s = document.createElement('span');
+    s.textContent = text;
+    if (pc !== null) s.style.color = `var(--pc-${pc})`;
+    return s;
+  };
+  node.append(colored(parts.root, parts.rootPc), parts.rest);
+  if (parts.bass) node.append('/', colored(parts.bass, parts.bassPc));
+}
+
+/** 拍の目盛りを、いまの小節の拍の数にそろえて、鳴っている拍まで色を付ける */
+function paintBeats() {
+  const mb = state.score?.masterBars[band.bar];
+  const count = Math.min(Math.max(mb?.timeSignatureNumerator ?? 4, 1), 12);
+  if (el.beats.children.length !== count) {
+    el.beats.textContent = '';
+    for (let i = 0; i < count; i++) el.beats.appendChild(document.createElement('span'));
+  }
+  const on = isPlaying() ? Math.floor(band.fraction * count + 1e-6) : -1;
+  [...el.beats.children].forEach((s, i) => s.classList.toggle('on', i <= on));
+}
+
+function paintBand() {
+  if (!el.dock) return;
+  const score = state.score;
+  const mb = score?.masterBars[band.bar];
+  if (band.events.length) {
+    const tick = mb ? band.fraction * mb.calculateDuration() : 0;
+    const k = score ? chordIndexAt(band.events, band.bar, tick) : -1;
+    // 止めているときも、いまの位置のコード（▶ で鳴り始めるコード）と、その次
+    fillChord(el.chordNow, k >= 0 ? band.events[k].name : null);
+    fillChord(el.chordNext, band.events[k + 1]?.name ?? null);
+  }
+  paintBeats();
+  const pct = `${stripPosition(band.starts, band.bar, band.fraction) * 100}%`;
+  el.head.style.left = pct;
+  el.fill.style.width = pct;
+  el.head.hidden = !score;
+  el.strip.querySelectorAll('.pseg').forEach((b, i) => {
+    const s = band.segs[i];
+    b.classList.toggle('now', !!score && !!s && band.bar >= s.from && band.bar <= s.to);
+  });
+  el.time.textContent = band.time ? `${clockText(band.time[0])} / ${clockText(band.time[1])}` : '';
+}
+
+function scheduleBandPaint() {
+  if (band.frame) return;
+  band.frame = requestAnimationFrame(() => {
+    band.frame = 0;
+    paintBand();
+  });
+}
+
+/** tick（再生の位置）を「何小節目の、どのあたりか」にする */
+function locateTick(tick) {
+  if (!state.score || !api.tickCache) return null;
+  const found = api.tickCache.findBeat(new Set(state.score.tracks.map((t) => t.index)), tick);
+  if (!found) return null;
+  const mb = found.masterBar;
+  const length = Math.max(1, mb.end - mb.start);
+  // 再生側（ワーカー）から返る位置は、時間と tick の換算で 1〜2 tick 手前にずれる。小節の頭へ移ったのに、前の小節の終わりと見ないよう、次の小節の頭にそろえる
+  if (mb.end - tick <= 5 && mb.masterBar.index + 1 < barCount()) return { barIndex: mb.masterBar.index + 1, fraction: 0 };
+  return { barIndex: mb.masterBar.index, fraction: Math.min(Math.max((tick - mb.start) / length, 0), 0.999) };
+}
+
+/** その小節の頭へ移る（鳴っていれば、そこから鳴り続ける） */
+function seekBar(index) {
+  if (!state.score || !api.tickCache) return;
+  const i = Math.min(Math.max(index, 0), barCount() - 1);
+  api.tickPosition = api.tickCache.getMasterBarStart(state.score.masterBars[i]);
+  showPosition(i);
+  band.bar = i;
+  band.fraction = 0;
+  scheduleBandPaint();
+}
+
+el.strip.addEventListener('click', (e) => {
+  const b = e.target.closest('.pseg');
+  if (b) seekBar(Number(b.dataset.bar));
+});
+el.prevBar.addEventListener('click', () => {
+  const beats = state.score?.masterBars[band.bar]?.timeSignatureNumerator ?? 4;
+  seekBar(prevBarTarget(band.bar, isPlaying() ? band.fraction : 0, beats));
+});
+el.nextBar.addEventListener('click', () => {
+  if (band.bar + 1 < barCount()) seekBar(band.bar + 1);
+});
+el.loopBtn.addEventListener('click', () => {
+  el.loop.checked = !el.loop.checked;
+  el.loop.dispatchEvent(new Event('change'));
+});
+el.followBtn.addEventListener('click', () => {
+  const on = !isOn(el.followBtn);
+  setToggle(el.followBtn, on);
+  api.settings.player.scrollMode = on ? alphaTab.ScrollMode.Continuous : alphaTab.ScrollMode.Off;
+  api.updateSettings();
+  saveSettings();
+});
+
+// 帯の高さぶん、楽譜の下をあける
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--dock-h', `${el.dock.offsetHeight}px`);
+}).observe(el.dock);
 
 // ---------------------------------------------------------------- 画面スリープを止める
 
@@ -328,6 +513,7 @@ async function open(value, keep = null) {
   state.score = null;
   state.scoreStatus = '';
   state.playerReady = false;
+  setupBand(null);
   refreshButtons();
   setStatus('楽譜を読んでいます…');
   try {
@@ -346,6 +532,11 @@ async function open(value, keep = null) {
     }
     const again = api.score === result.score && state.readyScore === result.score;
     api.renderScore(result.score, result.score.tracks.map((t) => t.index));
+    setupBand(result.score);
+    if (keep) {
+      band.bar = Math.min(keep.barIndex, barCount() - 1);
+      band.fraction = keep.fraction;
+    }
     renderParts();
     const notes = [];
     if (result.mode === 'raw') notes.push('整えずにそのまま表示');
@@ -938,6 +1129,7 @@ api.postRenderFinished.on(() => {
 });
 
 el.loop.addEventListener('change', () => {
+  setToggle(el.loopBtn, el.loop.checked);
   applyLoop();
   saveSettings();
 });
@@ -988,8 +1180,7 @@ el.score.addEventListener('click', (e) => {
   const rect = surface.getBoundingClientRect();
   const index = barAt(e.clientX - rect.left, e.clientY - rect.top);
   if (index < 0) return;
-  api.tickPosition = api.tickCache.getMasterBarStart(state.score.masterBars[index]);
-  showPosition(index);
+  seekBar(index);
 });
 
 // ---------------------------------------------------------------- alphaTab の知らせ
@@ -1030,6 +1221,16 @@ api.playerStateChanged.on((e) => {
 });
 api.playedBeatChanged.on((beat) => {
   showPosition(beat.voice.bar.index);
+});
+// 帯の位置・現在のコード・時間（鳴っている間はこまめに届く。描くのは画面の書き換えごとに1回）
+api.playerPositionChanged.on((e) => {
+  band.time = [e.currentTime, e.endTime];
+  const at = locateTick(e.currentTick);
+  if (at) {
+    band.bar = at.barIndex;
+    band.fraction = at.fraction;
+  }
+  scheduleBandPaint();
 });
 api.playerFinished.on(showStartPosition);
 api.error.on((e) => {

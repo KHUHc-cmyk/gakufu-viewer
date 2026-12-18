@@ -428,6 +428,7 @@ function moveSectionsToText(score) {
     const beat = track?.staves[0]?.bars[masterBar.index]?.voices[0]?.beats[0];
     if (!beat || !label) continue;
     beat.text = beat.text ? `${label} ${beat.text}` : label;
+    masterBar.sectionLabel = (section.marker || section.text || '').trim(); // 下の再生の帯の区間に使う（chords.js の sectionSegments）
     masterBar.section = null;
     moved++;
   }
