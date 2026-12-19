@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { usePanelsIn } from './panels.js';
 import { startServer } from './server.js';
 import { root } from '../test/helpers.js';
 import { makePdf } from '../test/fixtures/make-pdf.js';
@@ -13,7 +14,7 @@ let browser;
 
 before(async () => {
   ({ server, url: baseUrl } = await startServer(root));
-  browser = await chromium.launch();
+  browser = usePanelsIn(await chromium.launch());
 });
 
 after(async () => {

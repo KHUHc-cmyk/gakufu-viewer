@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright';
+import { usePanelsIn } from './panels.js';
 import { startServer } from './server.js';
 import { root } from '../test/helpers.js';
 import { makePdf } from '../test/fixtures/make-pdf.js';
@@ -13,7 +14,7 @@ let browser;
 
 before(async () => {
   ({ server, url: baseUrl } = await startServer(root));
-  browser = await chromium.launch();
+  browser = usePanelsIn(await chromium.launch());
 });
 
 after(async () => {
@@ -140,7 +141,6 @@ test('控え：空の本棚では作らない。控えでないファイルは�
   const context = await browser.newContext({ viewport: { width: 375, height: 700 } });
   try {
     const { page, errors } = await openPage(context);
-    if (!(await page.isVisible('#shelf-open'))) await page.click('#fold');
     await openBackupPanel(page);
     await page.click('#backup-make');
     await waitNote(page, '本棚が空なので');

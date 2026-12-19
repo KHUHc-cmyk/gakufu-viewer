@@ -11,107 +11,130 @@
 <link rel="stylesheet" href="src/pdf.css">
 </head>
 <body class="pdf">
-<header id="toolbar" class="bar">
-  <div class="row">
-    <label class="btn file-btn">
-      ファイルを選ぶ
-      <input id="file" type="file" accept=".pdf,application/pdf" multiple>
-    </label>
-    <button id="shelf-open" type="button" class="btn">本棚</button>
-    <button id="marks-open" type="button" class="btn" disabled>しおり</button>
-    <button id="sets-open" type="button" class="btn">セットリスト</button>
-    <a id="to-mxml" class="btn sub" href="./" hidden>MusicXML の楽譜へ</a>
-    <a id="alone" class="btn sub" href="pdf.html" target="_blank" rel="noopener" hidden>別のタブで大きく開く</a>
-    <span id="title" class="title"></span>
-    <span id="status" role="status">準備しています…</span>
-  </div>
-  <div class="row main">
-    <button id="prev" type="button" class="btn" disabled>前へ</button>
-    <button id="next" type="button" class="btn primary" disabled>次へ</button>
-    <input id="seek" class="seek" type="range" min="1" max="1" step="1" value="1" aria-label="ページ" disabled>
-    <span id="position" class="position"></span>
-    <button id="fold" type="button" class="btn sub fold" aria-expanded="true" aria-controls="toolbar">たたむ</button>
-    <button id="hide" type="button" class="btn sub">かくす</button>
-  </div>
-  <div class="row">
-    <label class="group">表示
-      <select id="mode">
-        <option value="auto" selected>自動</option>
-        <option value="single">1ページ</option>
-        <option value="spread">見開き</option>
-        <option value="scroll">縦スクロール</option>
-      </select>
-    </label>
-    <label class="group toggle"><input id="half" type="checkbox"> 半ページめくり</label>
-    <label class="group toggle"><input id="crop" type="checkbox"> 余白カット</label>
-    <button id="turn" type="button" class="btn sub" aria-label="ページを右に 90 度回す（この PDF の全部のページ）" disabled>右に回す</button>
-    <label class="group">色
-      <select id="tone">
-        <option value="plain" selected>ふつう</option>
-        <option value="sepia">セピア</option>
-        <option value="night">夜（白黒を逆に）</option>
-      </select>
-    </label>
-  </div>
-  <div class="row" id="tools-row">
-    <button id="ink" type="button" class="btn" aria-pressed="false" disabled>書き込み</button>
-    <button id="metro" type="button" class="btn" aria-pressed="false">メトロノーム</button>
-    <div class="group">
-      <button id="bpm-down" type="button" class="btn sub" aria-label="メトロノームを遅くする">−</button>
-      <label class="group num"><input id="bpm" type="number" min="40" max="240" step="1" value="100" inputmode="numeric" aria-label="メトロノームの速さ（1分間の拍の数）"></label>
-      <button id="bpm-up" type="button" class="btn sub" aria-label="メトロノームを速くする">＋</button>
+<main id="stage" data-tone="plain">
+  <div id="empty" class="empty">
+    <div class="empty-card">
+      <p class="app-name">楽譜ビューア(PDF)</p>
+      <p class="lead">「ファイルを選ぶ」で、PDF の楽譜を開いてください</p>
+      <ul>
+        <li>画面の右をタップ＝次のページ／左をタップ＝前のページ（左右にはらっても、めくれます）</li>
+        <li>真ん中をタップ＝下の帯を出す／かくす</li>
+        <li>キーボードとペダルは ← → ・PageUp／PageDown・スペース</li>
+        <li>帯の右のアイコン：書き込み（ペン・蛍光ペン・消しゴム・とび先）／メトロノーム／表示（1ページ・見開き・縦スクロール・余白カット・色・向き）</li>
+        <li>「しおり」＝ページに名前を付けて飛ぶ／「セットリスト」＝本番の曲順に PDF を並べる（最後のページで「次へ」を押すと、次の曲へ移ります）</li>
+        <li>開いた PDF は「本棚」に残り、次からは前回のページから開きます<span id="offline"></span></li>
+      </ul>
     </div>
-    <label class="group">拍子
-      <select id="beats">
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4" selected>4</option>
-        <option value="6">6</option>
-      </select>
-    </label>
-    <span id="beat-dot" class="beat-dot" aria-hidden="true"></span>
-    <button id="turn-page" type="button" class="btn sub" aria-label="いまのページだけを右に 90 度回す（見開きでは左のページ）" disabled>このページだけ回す</button>
   </div>
-  <div class="row" id="ink-row" hidden>
-    <span class="ink-tools" role="group" aria-label="書き込みの道具">
-      <button type="button" class="btn sub ink-tool" data-tool="black" aria-pressed="true">黒</button>
-      <button type="button" class="btn sub ink-tool" data-tool="red" aria-pressed="false">赤</button>
-      <button type="button" class="btn sub ink-tool" data-tool="blue" aria-pressed="false">青</button>
-      <button type="button" class="btn sub ink-tool" data-tool="marker" aria-pressed="false">蛍光ペン</button>
-      <button type="button" class="btn sub ink-tool" data-tool="eraser" aria-pressed="false">消しゴム</button>
-      <button type="button" class="btn sub ink-tool" data-tool="link" aria-pressed="false" aria-label="とび先（紙をタップした所に、押すとほかのページへ飛ぶ印を置く）">とび先</button>
-    </span>
-    <label id="link-box" class="group num" hidden>飛ぶページ <input id="link-to" type="number" min="1" step="1" value="1" inputmode="numeric" aria-label="とび先の印を押したときに飛ぶページ"></label>
-    <button id="ink-undo" type="button" class="btn sub" disabled>元に戻す</button>
-    <button id="ink-clear" type="button" class="btn sub">このページを消す</button>
-    <label class="group toggle"><input id="pen-only" type="checkbox"> ペンだけで書く</label>
-    <button id="export" type="button" class="btn sub">書き込みつきの PDF を作る</button>
-    <button id="export-save" type="button" class="btn sub" hidden>保存・共有する</button>
-    <span id="ink-hint" class="ink-hint">書き込み中は「前へ」「次へ」でめくります</span>
-  </div>
-  <div class="row" id="auto-row" hidden>
-    <button id="auto" type="button" class="btn" aria-pressed="false">自動スクロール</button>
-    <div class="group tempo">
-      <label for="speed">速さ</label>
+</main>
+<!-- 下の帯（2026-12-19：上の欄をやめ、楽譜(MXML) と同じ形にした。題名と本棚など → ページの帯 → 前へ・次へ ＋ アイコン）。
+     アイコンを押すと、帯の上に小さい欄（.ppop）が開く。真ん中のタップ・「かくす」で、帯ごとかくせる -->
+<footer id="toolbar" class="dock pdock">
+  <div class="dock-in">
+    <div id="ink-row" class="ptray" role="group" aria-label="書き込みの道具" hidden>
+      <span class="ink-tools">
+        <button type="button" class="ink-tool" data-tool="black" aria-pressed="true"><i class="ink-dot"></i>黒</button>
+        <button type="button" class="ink-tool" data-tool="red" aria-pressed="false"><i class="ink-dot"></i>赤</button>
+        <button type="button" class="ink-tool" data-tool="blue" aria-pressed="false"><i class="ink-dot"></i>青</button>
+        <button type="button" class="ink-tool" data-tool="marker" aria-pressed="false"><i class="ink-dot"></i>蛍光ペン</button>
+        <button type="button" class="ink-tool" data-tool="eraser" aria-pressed="false">消しゴム</button>
+        <button type="button" class="ink-tool" data-tool="link" aria-pressed="false" aria-label="とび先（紙をタップした所に、押すとほかのページへ飛ぶ印を置く）">とび先</button>
+      </span>
+      <label id="link-box" class="num" hidden><span>飛ぶページ</span><input id="link-to" type="number" min="1" step="1" value="1" inputmode="numeric" aria-label="とび先の印を押したときに飛ぶページ"></label>
+      <span class="ink-acts">
+        <button id="ink-undo" type="button" class="chip" disabled>元に戻す</button>
+        <button id="ink-clear" type="button" class="chip">このページを消す</button>
+        <label class="pswitch"><span>ペンだけで書く</span><span class="sw"><input id="pen-only" type="checkbox" aria-label="ペンだけで書く"><i></i></span></label>
+        <button id="export" type="button" class="chip">書き込みつきの PDF を作る</button>
+        <button id="export-save" type="button" class="chip primary" hidden>保存・共有する</button>
+      </span>
+      <span id="ink-hint" class="ink-hint">書き込み中は「前へ」「次へ」でめくります</span>
+    </div>
+    <div class="ptop">
+      <div class="ptitle">
+        <span id="title" class="title"></span>
+        <span id="status" role="status">準備しています…</span>
+      </div>
+      <div class="head-acts">
+        <label class="hbtn file-btn" title="ファイルを選ぶ">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
+          <span class="hlab">ファイルを選ぶ</span>
+          <input id="file" type="file" accept=".pdf,application/pdf" multiple>
+        </label>
+        <button id="shelf-open" type="button" class="hbtn" title="本棚"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h3v15H5zM10 4.5h3v15h-3zM15.2 5.3l2.9-.8 3.6 14.5-2.9.8z"/></svg><span class="hlab">本棚</span></button>
+        <button id="marks-open" type="button" class="hbtn" title="しおり" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10v17l-5-4-5 4z"/></svg><span class="hlab">しおり</span></button>
+        <button id="sets-open" type="button" class="hbtn" title="セットリスト"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10M4.8 6.5h.4M4.8 12h.4M4.8 17.5h.4"/></svg><span class="hlab">セットリスト</span></button>
+        <a id="to-mxml" class="hbtn quiet" href="./" title="MusicXML の楽譜へ" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg><span class="hlab">MusicXML の楽譜へ</span></a>
+        <a id="alone" class="hbtn quiet" href="pdf.html" target="_blank" rel="noopener" title="別のタブで大きく開く" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></svg><span class="hlab">別のタブで大きく開く</span></a>
+      </div>
+    </div>
+    <div class="pline">
+      <input id="seek" class="seek" type="range" min="1" max="1" step="1" value="1" aria-label="ページ" disabled>
+      <span id="position" class="position"></span>
+    </div>
+    <div class="pctl">
+      <div class="ptrans">
+        <button id="prev" type="button" class="pico big" aria-label="前へ" title="前のページ" disabled><svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg><span class="vh">前へ</span></button>
+        <button id="next" type="button" class="pplay pnext-btn" aria-label="次へ" title="次のページ" disabled><svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg><span class="vh">次へ</span></button>
+      </div>
+      <div class="ptools">
+        <button id="ink" type="button" class="pico tog" aria-pressed="false" title="書き込み" disabled><svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l1-4.2L16 4.8l3.2 3.2L8.7 18.5zM13.8 7l3.2 3.2"/></svg><span id="ink-label" class="vh">書き込み</span></button>
+        <button id="metro-btn" type="button" class="pico tog" aria-pressed="false" aria-expanded="false" aria-controls="pop-metro" aria-label="メトロノーム" title="メトロノーム"><svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l3.8 17H5.2zM6.6 15h10.8M12 15l4.6-9.5"/></svg><b id="metro-badge" class="pbadge"></b></button>
+        <button id="view-btn" type="button" class="pico tog" aria-pressed="false" aria-expanded="false" aria-controls="pop-view" aria-label="表示" title="表示"><svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h7.5v13H3.5zM13 5.5h7.5v13H13z"/></svg></button>
+        <button id="hide" type="button" class="pico" aria-label="帯をかくす" title="帯をかくす（真ん中のタップで戻ります）" disabled><svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>
+      </div>
+    </div>
+    <div id="auto-row" class="prow" hidden>
+      <button id="auto" type="button" class="chip" aria-pressed="false">自動スクロール</button>
+      <label for="speed" class="plab-in">速さ</label>
       <input id="speed" type="range" min="1" max="20" step="1" value="4">
       <span id="speed-out" class="position">4</span>
     </div>
   </div>
-</header>
-<main id="stage" data-tone="plain">
-  <div id="empty" class="empty">
-    <p class="lead">「ファイルを選ぶ」で、PDF の楽譜を開いてください</p>
-    <ul>
-      <li>画面の右をタップ＝次のページ／左をタップ＝前のページ（左右にはらっても、めくれます）</li>
-      <li>真ん中をタップ＝操作の欄を出す／かくす（「たたむ」は、めくる行だけを残します）</li>
-      <li>キーボードとペダルは ← → ・PageUp／PageDown・スペース</li>
-      <li>「しおり」＝ページに名前を付けて飛ぶ／「書き込み」＝ペン・蛍光ペン・消しゴム・とび先（D.S. やコーダの所に、押すと飛ぶ印を置く）／メトロノーム</li>
-      <li>横倒しの PDF は「右に回す」、1ページだけ横向きなら「このページだけ回す」で直せます（向きは、PDF ごとに覚えます）</li>
-      <li>「セットリスト」＝本番の曲順に PDF を並べる（最後のページで「次へ」を押すと、次の曲へ移ります）</li>
-      <li>開いた PDF は「本棚」に残り、次からは前回のページから開きます<span id="offline"></span></li>
-    </ul>
+  <!-- アイコンで開く小さい欄（同時に開くのは1つ。楽譜を押すと閉じる） -->
+  <div class="pops">
+    <section id="pop-metro" class="ppop" aria-label="メトロノーム" hidden>
+      <div class="ppop-h"><span>メトロノーム</span><span id="beat-dot" class="beat-dot" aria-hidden="true"></span><button id="metro" type="button" class="chip primary" aria-pressed="false">鳴らす</button></div>
+      <div class="ppop-row stepper" role="group" aria-label="速さ">
+        <button id="bpm-down" type="button" class="chip round" aria-label="メトロノームを遅くする">−</button>
+        <label class="bpm-box"><input id="bpm" type="number" min="40" max="240" step="1" value="100" inputmode="numeric" aria-label="メトロノームの速さ（1分間の拍の数）"><small>BPM</small></label>
+        <button id="bpm-up" type="button" class="chip round" aria-label="メトロノームを速くする">＋</button>
+      </div>
+      <div class="ppop-h sub"><span>拍子</span>
+        <select id="beats" aria-label="拍子">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4" selected>4</option>
+          <option value="6">6</option>
+        </select>
+      </div>
+    </section>
+    <section id="pop-view" class="ppop" aria-label="表示" hidden>
+      <div class="ppop-h"><span>表示</span>
+        <select id="mode" aria-label="表示">
+          <option value="auto" selected>自動</option>
+          <option value="single">1ページ</option>
+          <option value="spread">見開き</option>
+          <option value="scroll">縦スクロール</option>
+        </select>
+      </div>
+      <div class="ppop-h sub"><span>半ページめくり<small>上半分から先に次のページへ</small></span><label class="sw"><input id="half" type="checkbox" aria-label="半ページめくり"><i></i></label></div>
+      <div class="ppop-h sub"><span>余白カット</span><label class="sw"><input id="crop" type="checkbox" aria-label="余白カット"><i></i></label></div>
+      <div class="ppop-h sub"><span>色</span>
+        <select id="tone" aria-label="色">
+          <option value="plain" selected>ふつう</option>
+          <option value="sepia">セピア</option>
+          <option value="night">夜（白黒を逆に）</option>
+        </select>
+      </div>
+      <div class="ppop-h sub"><span>向き<small>PDF ごとに覚えます</small></span></div>
+      <div class="ppop-row two">
+        <button id="turn" type="button" class="chip" aria-label="ページを右に 90 度回す（この PDF の全部のページ）" disabled>右に回す</button>
+        <button id="turn-page" type="button" class="chip" aria-label="いまのページだけを右に 90 度回す（見開きでは左のページ）" disabled>このページだけ回す</button>
+      </div>
+    </section>
   </div>
-</main>
+</footer>
 <div id="pager" class="pager" hidden></div>
 <button id="jump-back" type="button" class="btn jump-back" hidden></button>
 <section id="shelf" class="shelf" hidden aria-label="本棚">

@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { usePanelsIn } from './panels.js';
 import { startServer } from './server.js';
 import { root } from '../test/helpers.js';
 import { makePdf } from '../test/fixtures/make-pdf.js';
@@ -12,7 +13,7 @@ let browser;
 
 before(async () => {
   ({ server, url: baseUrl } = await startServer(root));
-  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  browser = usePanelsIn(await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }));
 });
 
 after(async () => {
@@ -416,7 +417,9 @@ test('メトロノーム：押すと鳴り始め、拍の印が光る。速さ�
 
     await page.click('#metro');
     assert.equal(await page.getAttribute('#metro', 'aria-pressed'), 'true');
-    assert.equal(await page.textContent('#metro'), 'メトロノームを止める');
+    assert.equal(await page.textContent('#metro'), '止める');
+    assert.equal(await page.getAttribute('#metro-btn', 'aria-pressed'), 'true');
+    assert.equal(await page.textContent('#metro-badge'), '200');
     await page.waitForFunction(() => window.__pdf.metronome.count >= 4);
     await page.waitForFunction(() => document.getElementById('beat-dot').classList.contains('on'));
     await page.waitForFunction(() => document.getElementById('beat-dot').classList.contains('first'));
@@ -429,7 +432,8 @@ test('メトロノーム：押すと鳴り始め、拍の印が光る。速さ�
 
     await page.click('#metro');
     assert.equal(await page.getAttribute('#metro', 'aria-pressed'), 'false');
-    assert.equal(await page.textContent('#metro'), 'メトロノーム');
+    assert.equal(await page.textContent('#metro'), '鳴らす');
+    assert.equal(await page.textContent('#metro-badge'), '');
     const stopped = await page.evaluate(() => window.__pdf.metronome.count);
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => window.__pdf.metronome.count), stopped, '止めた後は、拍が進まない');
@@ -446,32 +450,27 @@ test('メトロノーム：押すと鳴り始め、拍の印が光る。速さ�
   }
 });
 
-test('せまい画面（幅 375）：はじめは たたんであり、楽譜が1ページで出る。道具の行が横にはみ出さない', async () => {
+test('せまい画面（幅 375）：帯は低く、楽譜が1ページで出る。書き込みの道具が横にはみ出さない', async () => {
   const page = await browser.newPage({ viewport: { width: 375, height: 760 } });
   await page.goto(`${baseUrl}pdf.html`);
   await page.waitForFunction(() => window.__pdf && document.getElementById('status').textContent === '');
   await page.setInputFiles('#file', [FIVE]);
   await waitShown(page, [1]);
-  // はじめは たたんである（めくる行だけ）。楽譜の場所が、画面の半分より広い
-  assert.equal(await page.textContent('#fold'), 'ひらく');
-  assert.ok(await page.isHidden('#tools-row'));
+  // 帯は低い（題名・ページの帯・前へ次へとアイコンの3行）。楽譜の場所が、画面の7割より広い
   const stage = await page.locator('#stage').boundingBox();
-  assert.ok(stage.height > 760 * 0.6, `楽譜の場所の高さ ${stage.height}`);
-  // ひらいても、操作の欄は画面の6割まで。楽譜は1ページのまま（縦長の画面）
-  await page.click('#fold');
-  assert.ok(await page.isVisible('#tools-row'));
-  const bar = await page.locator('#toolbar').boundingBox();
-  assert.ok(bar.height <= 760 * 0.6 + 1, `操作の欄の高さ ${bar.height}`);
-  await page.waitForTimeout(300);
-  await waitShown(page, [1]);
+  assert.ok(stage.height > 760 * 0.7, `楽譜の場所の高さ ${stage.height}`);
+  for (const id of ['#shelf-open', '#marks-open', '#sets-open', '#prev', '#next', '#ink', '#metro-btn', '#view-btn', '#hide']) {
+    const box = await page.locator(id).boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= 375, `${id} が画面の中にある`);
+  }
+  // 書き込み中も、帯は画面の6割まで。楽譜は1ページのまま（縦長の画面）
   await page.click('#ink');
   assert.ok(await page.isVisible('#ink-row'));
+  const bar = await page.locator('#toolbar').boundingBox();
+  assert.ok(bar.height <= 760 * 0.6 + 1, `帯の高さ ${bar.height}`);
+  await page.waitForTimeout(300);
+  await waitShown(page, [1]);
   assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
-  // たたんでも、書き込みの道具は出たまま
-  await page.click('#fold');
-  assert.ok(await page.isHidden('#tools-row'));
-  assert.ok(await page.isVisible('#ink-row'));
-  await page.click('#fold');
   await page.click('#marks-open');
   assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
   await page.close();

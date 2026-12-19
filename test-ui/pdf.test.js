@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { usePanelsIn } from './panels.js';
 import { startServer } from './server.js';
 import { root, readText } from '../test/helpers.js';
 import { makePdf } from '../test/fixtures/make-pdf.js';
@@ -12,7 +13,7 @@ let browser;
 
 before(async () => {
   ({ server, url: baseUrl } = await startServer(root));
-  browser = await chromium.launch();
+  browser = usePanelsIn(await chromium.launch());
 });
 
 after(async () => {
@@ -217,7 +218,7 @@ test('はらう：左へはらうと次、右へはらうと前', async () => {
   await page.close();
 });
 
-test('真ん中をタップ：操作の欄をかくす／出す。かくすと、楽譜が大きくなり、ページの数字が下に出る', async () => {
+test('真ん中をタップ：下の帯をかくす／出す。かくすと、楽譜が大きくなり、ページの数字が下に出る', async () => {
   const { page, errors } = await openPdf(820, 1180);
   const before = await page.evaluate(() => document.querySelector('#stage .sheet').getBoundingClientRect().height);
   assert.ok(await page.isHidden('#pager'));
@@ -235,19 +236,33 @@ test('真ん中をタップ：操作の欄をかくす／出す。かくすと�
   await clickStage(page, 0.5);
   await page.waitForFunction(() => !document.body.classList.contains('bar-hidden'));
   assert.ok(await page.isVisible('#toolbar'));
-  // 「たたむ」は、めくる行だけを残す。楽譜が大きくなる
-  const open = await page.evaluate(() => document.getElementById('toolbar').getBoundingClientRect().height);
-  assert.equal(await page.textContent('#fold'), 'たたむ');
-  await page.click('#fold');
-  assert.equal(await page.textContent('#fold'), 'ひらく');
-  assert.ok(await page.isHidden('#mode'));
-  assert.ok(await page.isVisible('#next'));
-  assert.ok((await page.evaluate(() => document.getElementById('toolbar').getBoundingClientRect().height)) < open - 60);
-  await page.click('#fold');
+  // 帯は、楽譜の下にある（楽譜にかぶらない）。高さは画面の2割まで
+  const bar = await page.locator('#toolbar').boundingBox();
+  const stage = await page.locator('#stage').boundingBox();
+  assert.ok(stage.y + stage.height <= bar.y + 1, '楽譜の場所は、帯の上で終わる');
+  assert.ok(bar.height <= 1180 * 0.2, `帯の高さ ${bar.height}`);
+  // 「表示」のアイコンで小さい欄が開く。Esc・楽譜を押すと閉じる（押した所の めくりは、ふだんどおり）
+  assert.ok(await page.isHidden('#pop-view'));
+  await page.click('#view-btn');
   assert.ok(await page.isVisible('#mode'));
-  // 「かくす」ボタンでも、かくせる
+  assert.equal(await page.getAttribute('#view-btn', 'aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#pop-view'));
+  await page.click('#view-btn');
+  await clickStage(page, 0.1);
+  assert.ok(await page.isHidden('#pop-view'));
+  await waitShown(page, [1]);
+  // ふつうと違う表示にすると、アイコンに色が付く
+  assert.equal(await page.getAttribute('#view-btn', 'aria-pressed'), 'false');
+  await page.selectOption('#tone', 'sepia');
+  assert.equal(await page.getAttribute('#view-btn', 'aria-pressed'), 'true');
+  await page.selectOption('#tone', 'plain');
+  assert.equal(await page.getAttribute('#view-btn', 'aria-pressed'), 'false');
+  // 「かくす」ボタンでも、かくせる。開いていた小さい欄も閉じる
+  await page.click('#metro-btn');
   await page.click('#hide');
   assert.ok(await page.isHidden('#toolbar'));
+  assert.ok(await page.isHidden('#pop-metro'));
   assert.deepEqual(errors, []);
   await page.close();
 });

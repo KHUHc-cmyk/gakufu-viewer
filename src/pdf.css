@@ -1,15 +1,12 @@
-/* PDF の楽譜のページ（pdf.html）。色と部品は style.css のものを使う */
+/* PDF の楽譜のページ（pdf.html）。色と部品（帯・アイコン・小さい欄・スイッチ）は style.css のものを使う。
+   2026-12-19：上の欄をやめ、楽譜(MXML) と同じ「下の帯＋アイコンで開く小さい欄」にした */
 :root { --stage-bg: #d9d9de; --paper: #ffffff; }
 @media (prefers-color-scheme: dark) {
   :root { --stage-bg: #0e0e10; }
 }
 html, body.pdf { height: 100%; }
-body.pdf { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
-body.pdf .bar { position: static; flex: 0 0 auto; }
-body.bar-hidden .bar { display: none; }
-.title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; max-width: 100%; }
-.seek { flex: 1 1 160px; min-width: 100px; min-height: 44px; accent-color: var(--accent); }
-#auto[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+body.pdf { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--stage-bg); padding-top: env(safe-area-inset-top); }
+body.bar-hidden .pdock { display: none; }
 
 #stage {
   flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden;
@@ -30,20 +27,88 @@ body.bar-hidden .bar { display: none; }
 #stage[data-tone="night"] .sheet canvas { filter: invert(1) hue-rotate(180deg); }
 #stage[data-tone="night"] { --paper: #000000; --stage-bg: #000000; }
 
-.empty { position: absolute; inset: 0; overflow-y: auto; padding: 24px max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left)); color: var(--fg); }
-.empty .lead { font-size: 18px; margin: 0 0 12px; }
-.empty ul { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: 14px; line-height: 1.9; }
+/* はじめの案内（何も開いていないとき） */
+.empty { position: absolute; inset: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left)); color: var(--fg); }
 .empty[hidden] { display: none; }
+.empty-card { width: min(560px, 100%); padding: 22px 24px 20px; border-radius: 20px; background: var(--bg); box-shadow: var(--shadow); }
+.empty-card .app-name { margin: 0 0 4px; }
+.empty .lead { font-size: 19px; font-weight: 700; line-height: 1.45; margin: 0 0 14px; }
+.empty ul { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: 14px; line-height: 1.85; }
 
+/* 帯をかくしている間の、ページの数字 */
 .pager {
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: max(8px, env(safe-area-inset-bottom));
-  padding: 2px 10px; border-radius: 10px;
-  background: rgba(0, 0, 0, 0.45); color: #ffffff;
+  padding: 3px 12px; border-radius: 12px;
+  background: rgba(0, 0, 0, 0.5); color: #ffffff;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .pager[hidden] { display: none; }
+.pager.beat { background: rgba(10, 100, 216, 0.85); }
 
+/* ---------------------------------------------------------------- 下の帯 */
+.pdock { position: relative; flex: none; z-index: 10; }
+.pdock .dock-in { max-width: 1000px; max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
+.pdock .pops { max-width: 1024px; }
+.ptop { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 0 2px; }
+.ptitle { display: flex; flex-direction: column; min-width: 0; flex: 1 1 160px; }
+.title { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title:empty::before { content: "PDF の楽譜"; color: var(--muted); font-weight: 700; }
+.pdock #status { flex: none; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.pdock #status:empty { display: none; }
+.pdock .head-acts { flex-wrap: nowrap; gap: 6px; flex: none; }
+.pdock .hbtn { min-height: 38px; font-size: 14px; }
+.pdock .hbtn:disabled { opacity: 0.4; cursor: default; }
+.pdock .hbtn.quiet .hlab { display: none; }
+.pdock .hbtn.quiet { width: 38px; padding: 0; justify-content: center; }
+.pdock .pline { margin-top: 6px; }
+.seek { flex: 1 1 auto; min-width: 80px; height: 28px; margin: 0; accent-color: var(--accent); }
+.pdock .pline .position { min-width: 4.5em; text-align: right; }
+.pdock .pctl { margin-top: 4px; }
+.pdock .ptrans { gap: 8px; }
+.pico.big { width: 48px; height: 48px; background: var(--btn-bg); }
+.pico.big svg { width: 26px; height: 26px; }
+.pnext-btn { margin: 0; }
+.pnext-btn svg.st { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.pdock .ptools { gap: 4px; }
+/* 自動スクロール（縦スクロールのときだけ出る行） */
+.prow { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; border-radius: 14px; background: var(--card-bg); }
+.prow[hidden] { display: none; }
+.prow input[type="range"] { flex: 1 1 auto; min-width: 80px; accent-color: var(--accent); }
+.plab-in { font-size: 13px; font-weight: 600; color: var(--muted); }
+#auto[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+.chip.primary { background: var(--accent); color: var(--accent-fg); }
+.chip.primary[aria-pressed="true"] { background: #e0245e; color: #ffffff; }
+
+/* 書き込みの道具（書き込み中だけ、帯のいちばん上に出る） */
+.ptray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 8px; padding: 8px 10px; border-radius: 14px; background: var(--card-bg); }
+.ptray[hidden] { display: none; }
+.ink-tools, .ink-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ink-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 19px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ink-tool[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+.ink-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85); }
+.ink-tool[data-tool="black"] .ink-dot { background: #111111; }
+.ink-tool[data-tool="red"] .ink-dot { background: #d6202a; }
+.ink-tool[data-tool="blue"] .ink-dot { background: #1a5fd0; }
+.ink-tool[data-tool="marker"] .ink-dot { background: #ffd400; }
+.ptray .chip { min-height: 38px; padding: 0 14px; font-size: 14px; background: var(--bg); }
+.ptray .chip.primary { background: var(--accent); color: var(--accent-fg); }
+.ptray .chip:disabled { opacity: 0.4; cursor: default; }
+.pswitch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.ptray .num { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.ptray .num input { font: inherit; width: 4.2em; min-height: 38px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.ink-hint { flex: 1 1 100%; color: var(--muted); font-size: 12.5px; }
+#link-box[hidden] { display: none; }
+
+/* メトロノームの欄 */
+.beat-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--line); flex: none; margin-left: auto; transition: background-color 0.06s; }
+.beat-dot.on { background: var(--accent); }
+.beat-dot.on.first { background: #e0245e; }
+.bpm-box { display: inline-flex; flex-direction: column; align-items: center; }
+.bpm-box input { width: 3.4em; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; -moz-appearance: textfield; }
+.bpm-box input::-webkit-inner-spin-button, .bpm-box input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.bpm-box small { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.06em; }
 
 /* 本棚の控え：ふだんは折り畳んでおく */
 .backup { margin: 8px 0; }
@@ -51,11 +116,7 @@ body.bar-hidden .bar { display: none; }
 .backup .file-btn.busy { opacity: 0.45; pointer-events: none; }
 .backup #backup-note:empty { display: none; }
 
-/* しおり・書き込み・メトロノーム */
-body.pdf .group select { flex: 0 0 auto; min-height: 40px; font-size: 15px; }
-#ink[aria-pressed="true"], #metro[aria-pressed="true"], .ink-tool[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
-.ink-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.ink-hint { color: var(--muted); font-size: 13px; }
+/* しおり・書き込み */
 .sheet canvas.ink { position: absolute; inset: 0; pointer-events: none; }
 /* とび先の印：押すと、そのページへ飛ぶ。書き込み中は押せない（紙の上をなぞれるように） */
 .jumps { position: absolute; inset: 0; pointer-events: none; }
@@ -67,22 +128,15 @@ body.pdf .group select { flex: 0 0 auto; min-height: 40px; font-size: 15px; }
 }
 body.inking .jump { pointer-events: none; }
 .jump-back {
-  position: fixed; left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 10;
-  background: rgba(10, 100, 216, 0.92); color: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  position: fixed; left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 11;
+  border-radius: 20px; background: rgba(10, 100, 216, 0.92); color: #ffffff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
-.jump-back[hidden], #link-box[hidden] { display: none; }
+body:not(.bar-hidden) .jump-back { bottom: calc(var(--dock-h, 0px) + 10px); }
+.jump-back[hidden] { display: none; }
 body.inking #stage { cursor: crosshair; }
-.beat-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
-.beat-dot.on { background: var(--accent); }
-.beat-dot.on.first { background: #e0245e; }
-.pager.beat { background: rgba(10, 100, 216, 0.85); }
 body.pdf .marks-add > select { flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); }
 .shelf-item.level-1 { margin-left: 16px; }
 .shelf-item.level-2 { margin-left: 32px; }
-/* 操作の欄：せまい画面でも、楽譜の場所が残るようにする（高さは画面の6割まで。中で動かせる） */
-body.pdf .bar { max-height: 60dvh; overflow-y: auto; }
-/* たたんでいても、書き込みの道具は出す */
-.bar.folded #ink-row:not([hidden]) { display: flex; }
 /* セットリストに足す曲の、ページの範囲（曲集の PDF のとき） */
 .marks-add .set-range { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--muted); font-size: 14px; }
 .marks-add .set-range input { flex: 0 0 auto; width: 76px; padding: 0 8px; }
@@ -92,3 +146,58 @@ body.pdf .bar { max-height: 60dvh; overflow-y: auto; }
 #stage { -webkit-touch-callout: none; }
 /* 書き込み中は、紙の上の指やペンの動きで、画面を動かさない（縦スクロールでも）。「ペンだけで書く」のときは、指で動かせる */
 body.inking:not(.pen-only) #stage .sheet, body.inking:not(.pen-only) #stage canvas { touch-action: none; }
+
+.pdock .head-acts { width: auto; }
+/* 幅 700 未満：本棚などのボタンは、アイコンだけ（字は読み上げ用に残す） */
+@media (max-width: 699px) {
+  .pdock .hlab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pdock .hbtn { width: 38px; padding: 0; justify-content: center; }
+  .pdock .head-acts { gap: 2px; }
+}
+/* せまい画面（iPhone の縦）：前へ・次へとアイコンを1行に */
+@media (max-width: 599px) {
+  .pdock .pctl { flex-wrap: nowrap; }
+  .pdock .ptrans { flex: none; gap: 6px; }
+  .pdock .ptools { flex: none; justify-content: flex-end; gap: 2px; }
+  .pico.big { width: 44px; height: 44px; }
+  .title { font-size: 16px; }
+  .ptray { gap: 6px; padding: 6px 8px; }
+  .ink-tool { padding: 0 10px; }
+}
+/* 高さの低い画面（iPhone の横）：帯を1行にする（題名・前へ・次へ・ページの帯・アイコン） */
+@media (max-height: 499px) {
+  .pdock .dock-in { flex-wrap: wrap; max-height: 70dvh; }
+  .pdock .ptop { order: 1; flex: 0 1 auto; min-width: 0; gap: 4px; }
+  .pdock .ptitle { flex: 0 1 140px; }
+  .pdock #status { display: none; }
+  .title { font-size: 14px; }
+  .pdock .pline { order: 3; flex: 1 1 100px; margin: 0; min-width: 90px; }
+  .pdock .ptrans { order: 2; }
+  .pdock .ptools { order: 4; }
+  .pdock .hlab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pdock .hbtn { width: 36px; min-height: 36px; padding: 0; justify-content: center; }
+  .pdock .head-acts { gap: 0; }
+  .pico.big { width: 40px; height: 40px; }
+  .pnext-btn { width: 44px; height: 44px; }
+  .ptray, .prow { order: 0; flex: 1 1 100%; margin: 0 0 4px; }
+  .prow { order: 5; margin: 4px 0 0; }
+  .ink-hint { display: none; }
+}
+
+/* 帯の中の「かくした物」は出さない（.chip などの display より強くする） */
+.pdock [hidden] { display: none !important; }
+/* 書き込みの道具：使い方の一言は、道具の後ろに並べる（広い画面）。せまい画面では出さない */
+.ink-hint { flex: 1 1 200px; }
+@media (max-width: 599px) {
+  .ptray .ink-hint { display: none; }
+  .ink-tool, .ptray .chip { min-height: 34px; padding: 0 10px; font-size: 13.5px; }
+  .ptray .num input { min-height: 34px; }
+  .pswitch { font-size: 13.5px; }
+}
+/* せまい画面の書き込みの道具：色と道具で1行、操作で1行（はみ出す分は横に動かす） */
+@media (max-width: 599px) {
+  .ptray { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .ink-tools, .ink-acts { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .ink-tools > *, .ink-acts > * { flex: none; }
+  .ptray .num { align-self: flex-start; }
+}

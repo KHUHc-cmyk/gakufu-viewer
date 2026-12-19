@@ -64,8 +64,13 @@ const el = {
   seek: $('seek'),
   position: $('position'),
   hide: $('hide'),
-  fold: $('fold'),
   toolbar: $('toolbar'),
+  inkLabel: $('ink-label'),
+  metroBtn: $('metro-btn'),
+  metroBadge: $('metro-badge'),
+  viewBtn: $('view-btn'),
+  pops: [...document.querySelectorAll('.ppop')],
+  popButtons: [...document.querySelectorAll('.pdock [aria-controls^="pop-"]')],
   mode: $('mode'),
   half: $('half'),
   crop: $('crop'),
@@ -125,7 +130,7 @@ const NOTES_SAVE_MS = 600; // 書き込み・しおりを、変えてから保�
 // ---------------------------------------------------------------- 設定を覚える（この端末の中だけ）
 
 const SETTINGS_KEY = 'gakufu-viewer:pdf-settings';
-const settings = { mode: 'auto', half: false, crop: false, tone: 'plain', speed: 4, tool: 'black', bpm: 100, beats: 4, folded: false, shelfOrder: 'opened', penOnly: false, penSeen: false };
+const settings = { mode: 'auto', half: false, crop: false, tone: 'plain', speed: 4, tool: 'black', bpm: 100, beats: 4, shelfOrder: 'opened', penOnly: false, penSeen: false };
 
 function hasOption(select, value) {
   return [...select.options].some((o) => o.value === value);
@@ -167,8 +172,6 @@ function saveSettings() {
   el.shelfOrder.value = settings.shelfOrder;
   settings.penOnly = saved.penOnly === true;
   settings.penSeen = saved.penSeen === true;
-  // せまい画面（スマホ）では、はじめは たたんでおく（操作の欄が、画面の半分を越えるため）
-  settings.folded = typeof saved.folded === 'boolean' ? saved.folded : window.innerWidth < 600;
 }
 
 // ---------------------------------------------------------------- 状態
@@ -214,24 +217,55 @@ function setStatus(text) {
 function setBarHidden(hidden) {
   document.body.classList.toggle('bar-hidden', hidden);
   el.pager.hidden = !hidden || !state.doc;
+  if (hidden) openPop(null);
 }
 
 function panelOpen() {
   return !el.shelf.hidden || !el.marks.hidden || !el.sets.hidden;
 }
 
-// たたむ：めくる行だけを残す（設定の行をかくして、楽譜を広く見せる）
-function setFolded(folded) {
-  el.toolbar.classList.toggle('folded', folded);
-  el.fold.textContent = folded ? 'ひらく' : 'たたむ';
-  el.fold.setAttribute('aria-expanded', String(!folded));
-}
-
 function showError(text) {
-  setBarHidden(false); // かくしていても・たたんでいても、知らせは見えるようにする
-  setFolded(false);
+  setBarHidden(false); // かくしていても、知らせは見えるようにする
   setStatus(text);
 }
+
+// ---------------------------------------------------------------- 帯のアイコンで開く小さい欄（同時に開くのは1つ。2026-12-19）
+
+/** その欄を開く（null なら、全部閉じる）。同じアイコンをもう一度押すと閉じる */
+function openPop(id) {
+  for (const pop of el.pops) pop.hidden = pop.id !== id;
+  for (const b of el.popButtons) b.setAttribute('aria-expanded', String(b.getAttribute('aria-controls') === id));
+}
+for (const b of el.popButtons) {
+  b.addEventListener('click', () => {
+    b.blur(); // ペダルのスペースやエンターが、このボタンに入らないようにする
+    const id = b.getAttribute('aria-controls');
+    openPop($(id).hidden ? id : null);
+  });
+}
+// 帯の外（楽譜）を押すと閉じる。帯の中（前へ・次へなど）を押しても、開いたまま
+document.addEventListener('pointerdown', (e) => {
+  if (!(e.target instanceof Element) || !e.target.closest('#toolbar')) openPop(null);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') openPop(null);
+});
+window.__pdf.reveal = (selector) => { // 画面のテスト用：その欄の中の物を押す前に、欄を開く
+  const pop = document.querySelector(selector)?.closest('.ppop');
+  if (pop && pop.hidden) openPop(pop.id);
+};
+
+/** 表示のアイコンは、ふつうと違う設定（自動でない・半ページ・余白カット・色）のときに色を付ける */
+function paintView() {
+  const changed = settings.mode !== 'auto' || settings.half || settings.crop || settings.tone !== 'plain';
+  el.viewBtn.classList.toggle('on', changed);
+  el.viewBtn.setAttribute('aria-pressed', String(changed));
+}
+
+// 帯の高さ（「◯ ページへ戻る」を帯の上に出すため）
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--dock-h', `${el.toolbar.offsetHeight}px`);
+}).observe(el.toolbar);
 
 // ---------------------------------------------------------------- 画面スリープ防止（楽譜を開いている間）
 
@@ -1068,13 +1102,11 @@ el.seek.addEventListener('input', () => {
   if (state.doc) el.position.textContent = `${el.seek.value} / ${state.count}`;
 });
 el.seek.addEventListener('change', () => goTo(Number(el.seek.value)));
-el.hide.addEventListener('click', () => setBarHidden(true));
-el.fold.addEventListener('click', () => {
-  settings.folded = !el.toolbar.classList.contains('folded');
-  setFolded(settings.folded);
-  saveSettings();
+el.hide.addEventListener('click', () => {
+  el.hide.blur();
+  setBarHidden(true);
 });
-setFolded(settings.folded);
+paintView();
 
 // 設定を変えた後は、その部品から離れる（そのままだと、キーボードやペダルの入力が、選び欄やチェックに入ってしまう）
 for (const control of [el.mode, el.half, el.crop, el.tone, el.seek]) {
@@ -1083,16 +1115,19 @@ for (const control of [el.mode, el.half, el.crop, el.tone, el.seek]) {
 
 el.mode.addEventListener('change', () => {
   settings.mode = el.mode.value;
+  paintView();
   saveSettings();
   relayout();
 });
 el.half.addEventListener('change', () => {
   settings.half = el.half.checked;
+  paintView();
   saveSettings();
   relayout();
 });
 el.crop.addEventListener('change', () => {
   settings.crop = el.crop.checked;
+  paintView();
   saveSettings();
   relayout();
 });
@@ -1137,6 +1172,7 @@ el.turnPage.addEventListener('click', () => {
 el.tone.addEventListener('change', () => {
   settings.tone = el.tone.value;
   el.stage.dataset.tone = settings.tone;
+  paintView();
   saveSettings();
 });
 el.speed.addEventListener('input', () => {
@@ -1625,7 +1661,9 @@ function setTool(tool) {
 function setInkMode(on) {
   state.inkMode = on;
   el.ink.setAttribute('aria-pressed', String(on));
-  el.ink.textContent = on ? '書き込みを終える' : '書き込み';
+  el.ink.classList.toggle('on', on);
+  el.ink.title = on ? '書き込みを終える' : '書き込み';
+  el.inkLabel.textContent = on ? '書き込みを終える' : '書き込み';
   el.inkRow.hidden = !on;
   document.body.classList.toggle('inking', on);
   if (on) {
@@ -2032,13 +2070,22 @@ function setMetronome(on) {
     metronome.stop();
   }
   el.metro.setAttribute('aria-pressed', String(metronome.running));
-  el.metro.textContent = metronome.running ? 'メトロノームを止める' : 'メトロノーム';
+  el.metro.textContent = metronome.running ? '止める' : '鳴らす';
+  paintMetro();
+}
+
+// メトロノームのアイコン：鳴っている間は色を付け、速さを小さく出す
+function paintMetro() {
+  el.metroBtn.classList.toggle('on', metronome.running);
+  el.metroBtn.setAttribute('aria-pressed', String(metronome.running));
+  el.metroBadge.textContent = metronome.running ? String(settings.bpm) : '';
 }
 
 function setBpm(value) {
   settings.bpm = clampBpm(value, settings.bpm);
   el.bpm.value = String(settings.bpm);
   metronome.set(settings.bpm, settings.beats);
+  paintMetro();
   saveSettings();
 }
 

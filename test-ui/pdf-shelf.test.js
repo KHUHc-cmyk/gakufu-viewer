@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { usePanelsIn } from './panels.js';
 import { startServer } from './server.js';
 import { root } from '../test/helpers.js';
 import { makePdf } from '../test/fixtures/make-pdf.js';
@@ -12,7 +13,7 @@ let browser;
 
 before(async () => {
   ({ server, url: baseUrl } = await startServer(root));
-  browser = await chromium.launch();
+  browser = usePanelsIn(await chromium.launch());
 });
 
 after(async () => {
@@ -132,7 +133,6 @@ test('本棚：せまい画面（幅 375）でも、探す欄と並びの欄が�
   const context = await browser.newContext({ viewport: { width: 375, height: 700 } });
   try {
     const { page, errors } = await openPage(context, FILES);
-    await page.click('#fold'); // せまい画面は、はじめ たたんである
     await page.click('#shelf-open');
     await page.waitForFunction(() => document.querySelectorAll('#shelf-list .shelf-item').length === 3);
     const box = await page.evaluate(() => {
