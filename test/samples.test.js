@@ -18,6 +18,7 @@ for (const name of ['aura_lea_jazz', 'jingle_bells_pop']) {
     assert.equal(staves[0].showStandardNotation, true);
     assert.equal(staves[0].showTablature, true);
     assert.equal(staves[0].tuning.length, 6);
+    assert.equal(staves[0].standardNotationLineCount, 5, '五線は5本（TAB の線の数の 6 にしない）');
     assert.equal(score.masterBars.length, loadRaw(text).masterBars.length);
   });
 

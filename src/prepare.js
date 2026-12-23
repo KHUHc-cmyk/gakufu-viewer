@@ -537,6 +537,7 @@ function matchNotes(track, xmlNotes) {
 /**
  * 読み込み後のモデルを整える。
  *  - TAB の段を外したパートは、残った1段を「五線＋TAB」で描く
+ *  - alphaTab 1.8.4 は、TAB の線の数（staff-lines の 6）を五線の本数にも使い、五線が6本になる。5本に戻す
  *  - alphaTab 1.8.4 は、音を拍に入れた後で弦の番号を読むため、弦ごとの引き当てが空になる。これを作り直す
  *  - hammer-on / pull-off・ハーモニクスを付け直し、alphaTab の仕上げ（score.finish）をもう一度走らせる
  *  - 練習番号をコード名と重ならない所へ移す
@@ -556,6 +557,7 @@ export function applyToScore(score, report, settings) {
     }
 
     for (const staff of track.staves) {
+      if (staff.isStringed && !staff.isPercussion) staff.standardNotationLineCount = 5;
       for (const bar of staff.bars) {
         for (const voice of bar.voices) {
           for (const beat of voice.beats) {
