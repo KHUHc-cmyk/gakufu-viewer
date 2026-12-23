@@ -15,6 +15,7 @@ const ASSETS = [
   './src/mxml-store.js',
   './src/prepare.js',
   './src/style.css',
+  './src/theme.js',
   './src/transpose.js',
   './pdf.html',
   './src/pdf-app.js',

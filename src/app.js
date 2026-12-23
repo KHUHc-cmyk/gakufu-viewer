@@ -154,10 +154,8 @@ function saveSettings() {
 
 // ---------------------------------------------------------------- 明暗
 
-const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-
 function themeColors() {
-  const dark = darkQuery.matches;
+  const dark = window.pageTheme.isDark(); // src/theme.js
   const ink = dark ? '#f2f2f7' : '#1d1d1f';
   const sub = dark ? '#8e8e93' : '#6e6e73';
   return {
@@ -1306,7 +1304,7 @@ api.error.on((e) => {
   showError(`うまく動きませんでした：${e && e.message ? e.message : e}`);
 });
 
-darkQuery.addEventListener('change', applyTheme);
+document.addEventListener('themechange', applyTheme);
 
 // ---------------------------------------------------------------- オフライン
 
