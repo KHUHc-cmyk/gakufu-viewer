@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { crc32, zipWriter, readIndex, readEntry, pathFor, backupName, makeBackup, openBackup, restoreBackup, fill, setsToAdd } from '../src/pdf-backup.js';
+import { crc32, zipWriter, readIndex, readEntry, pathFor, backupName, makeBackup, openBackup, restoreBackup, fill, setsToAdd, recordOf, cleanRecord, backupLine, lossText } from '../src/pdf-backup.js';
 
 const bytes = (text) => new TextEncoder().encode(text);
 const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -182,4 +182,49 @@ test('読めない控え：別のファイル・途中で切れたもの・新�
   assert.equal(await readEntry(broken, index.get('pdf/001 夕べのワルツ.pdf')), null);
   const r = await restoreBackup(fakeStore(), broken, await openBackup(broken));
   assert.deepEqual([r.added, r.failed], [1, ['夕べのワルツ.pdf']]);
+});
+
+// ---------------------------------------------------------------- 控えの覚えと、本棚に出す知らせ
+
+const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h);
+const A = { name: '夕べのワルツ.pdf', size: 10 };
+const B = { name: 'カノン.pdf', size: 20 };
+
+test('控えの覚え：作ったときと、その控えを開いたときで同じ。入っている PDF は名前と大きさで見る', async () => {
+  const date = at(2026, 12, 24);
+  const { blob, record } = await makeBackup(await fullStore(), { date });
+  assert.equal(record.made, date.getTime());
+  assert.equal(record.keys.length, 2);
+  assert.deepEqual((await openBackup(blob)).record, record);
+});
+
+test('控えの覚え：壊れたものは、無いものとして扱う', () => {
+  for (const raw of [null, 5, {}, { made: 'x', keys: [] }, { made: 0, keys: [] }, { made: 1 }]) assert.equal(cleanRecord(raw), null);
+  assert.deepEqual(cleanRecord({ made: 1, keys: ['a', 2], extra: 1 }), { made: 1, keys: ['a'] });
+});
+
+test('控えの1行：無い・新しい・増えた・古い', () => {
+  const record = recordOf(at(2026, 12, 24, 23).getTime(), [A]);
+  const line = (shelf, now, r = record) => backupLine(r, shelf, now);
+  assert.deepEqual(line([], at(2026, 12, 24), null), { text: '', due: false });
+  assert.equal(line([A], at(2026, 12, 24), null).due, true);
+  assert.deepEqual(line([A], at(2026, 12, 24, 23)), { text: '控えを最後に作った日：2026年12月24日（今日）', due: false });
+  // 1時間後でも、日付が変われば「昨日」
+  assert.deepEqual(line([A], at(2026, 12, 25, 0)), { text: '控えを最後に作った日：2026年12月24日（昨日）', due: false });
+  assert.deepEqual(line([A], at(2027, 1, 22)), { text: '控えを最後に作った日：2026年12月24日（29日前）', due: false });
+  assert.deepEqual(line([A], at(2027, 1, 23)), { text: '控えを最後に作った日：2026年12月24日（30日前）。作り直しをおすすめします', due: true });
+  assert.deepEqual(line([A, B, { ...A, size: 11 }], at(2026, 12, 25)), { text: '控えを最後に作った日：2026年12月24日（昨日）。控えに入っていない PDF が 2 本あります。作り直しをおすすめします', due: true });
+  // 本棚が空なら、日付だけ（作り直しは勧めない）。時計が戻っていても、「今日」とする
+  assert.deepEqual(line([], at(2027, 6, 1)).due, false);
+  assert.match(line([A], at(2026, 12, 1)).text, /（今日）$/);
+});
+
+test('消えることの知らせ：7日の決まりは Safari だけ。ホーム画面に置いたものは対象外で、枠の中はもっと早い', () => {
+  const plain = lossText();
+  assert.ok(!plain.includes('7日'));
+  assert.equal(lossText({ apple: true, standalone: true }), plain);
+  assert.equal(lossText({ framed: true }), plain);
+  assert.match(lossText({ apple: true }), /7日使わないだけでも、本棚と書き込みが消えることがあります$/);
+  assert.match(lossText({ apple: true, framed: true }), /7日.*もっと早く/);
+  assert.match(lossText({ apple: true, standalone: true, framed: true }), /もっと早く/);
 });

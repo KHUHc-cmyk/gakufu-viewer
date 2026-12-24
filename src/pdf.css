@@ -114,7 +114,8 @@ body.bar-hidden .pdock { display: none; }
 .backup { margin: 8px 0; }
 .backup summary { display: list-item; min-height: 44px; line-height: 44px; color: var(--muted); font-size: 15px; cursor: pointer; }
 .backup .file-btn.busy { opacity: 0.45; pointer-events: none; }
-.backup #backup-note:empty { display: none; }
+.backup #backup-note:empty, #backup-last:empty { display: none; }
+#backup-last.due { color: var(--fg); font-weight: 600; }
 
 /* しおり・書き込み */
 .sheet canvas.ink { position: absolute; inset: 0; pointer-events: none; }

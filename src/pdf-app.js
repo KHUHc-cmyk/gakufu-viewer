@@ -6,7 +6,7 @@ import { TOOLS, ERASER, LINK, toPage, fromPage, drawStrokes, addPoint, hitStroke
 import { createMetronome } from './pdf-metronome.js';
 import { buildPdf, exportName, exportPixels } from './pdf-export.js';
 import { findInShelf } from './pdf-shelf.js';
-import { backupName, makeBackup, openBackup, restoreBackup } from './pdf-backup.js';
+import { backupLine, backupName, cleanRecord, lossText, makeBackup, openBackup, restoreBackup } from './pdf-backup.js';
 import { MAX_SETS, MAX_SONGS, setName, cleanSets, moved, without, neighbor, indexAfterMove, indexAfterRemove, locate, itemId, makeItem, itemRange, rangeText } from './pdf-setlist.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,6 +88,7 @@ const el = {
   shelf: $('shelf'),
   shelfClose: $('shelf-close'),
   shelfNote: $('shelf-note'),
+  backupLast: $('backup-last'),
   shelfList: $('shelf-list'),
   shelfTools: $('shelf-tools'),
   shelfFind: $('shelf-find'),
@@ -200,6 +201,7 @@ const state = {
   outline: null, // PDF の目次（[{ title, page, level }]。まだ読んでいなければ null）
   sets: [], // セットリスト（[{ id, name, items, made }]。items は曲の並び＝本棚の番号か { id, from, to }）
   shelf: [], // 最後に読んだ、本棚の一覧（最近開いた順）
+  shelfKept: false, // 本棚をこの端末に残せるか（最後に読んだとき）
   playing: null, // いま開いている曲の、セットリストの中の位置（{ id, index }。セットリストの外なら null）
   editing: null, // セットリストの欄で、中を見ているセットリストの番号（一覧なら null）
   crossing: false, // となりの曲を開いている途中
@@ -986,6 +988,13 @@ el.file.addEventListener('change', async () => {
 
 // ---------------------------------------------------------------- 本棚
 
+// どこで開いているか（保存が消える決まりが違うため。src/pdf-backup.js の lossText）
+const place = {
+  apple: (navigator.vendor ?? '').includes('Apple'),
+  standalone: navigator.standalone === true,
+  framed: window.top !== window.self,
+};
+
 async function renderShelf() {
   let items = [];
   let keep = false;
@@ -996,9 +1005,11 @@ async function renderShelf() {
     items = [];
   }
   el.shelfNote.textContent = keep
-    ? 'PDF は、この端末のブラウザの中だけに保存します（外へは送りません）。「消す」で消えるのは、ここに保存した写しだけです。ブラウザのデータを消すと、本棚も空になります（「控えを作る・戻す」で備えられます）。'
+    ? `PDF は、この端末のブラウザの中だけに保存します（外へは送りません）。「消す」で消えるのは、ここに保存した写しだけです。${lossText(place)}（「控えを作る・戻す」で備えられます）。`
     : 'この端末では保存できないので、ページを閉じると本棚は空になります。';
   state.shelf = items;
+  state.shelfKept = keep;
+  drawBackupLast();
   drawShelf();
 }
 
@@ -1949,6 +1960,34 @@ el.exportSave.addEventListener('click', () => {
 // ---------------------------------------------------------------- 本棚の控え
 
 let backupFile = null; // 作った控え（File）。本棚の欄を閉じるまで持つ
+let backupRecord = null; // その控えの覚え（作った日と、入っている PDF）
+
+// 控えを最後に作った日は、この端末に覚える（ほかの設定とは別に置く。2つのタブで開いていても、上書きで消えないように）
+const BACKUP_KEY = 'gakufu-viewer:pdf-backup';
+
+function lastBackup() {
+  try {
+    return cleanRecord(JSON.parse(localStorage.getItem(BACKUP_KEY)));
+  } catch {
+    return null;
+  }
+}
+
+function noteBackup(record) {
+  try {
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(record));
+  } catch {
+    // 覚えられなくても、控えのファイルは残る
+  }
+  drawBackupLast();
+}
+
+// 本棚の中の「控えを最後に作った日」の行（本棚を残せない端末では、出さない）
+function drawBackupLast() {
+  const { text, due } = state.shelfKept ? backupLine(lastBackup(), state.shelf) : { text: '', due: false };
+  el.backupLast.textContent = text;
+  el.backupLast.classList.toggle('due', due);
+}
 
 function setBackupBusy(busy) {
   el.backupMake.disabled = busy;
@@ -1958,6 +1997,7 @@ function setBackupBusy(busy) {
 
 function dropBackup() {
   backupFile = null;
+  backupRecord = null;
   el.backupSave.hidden = true;
 }
 
@@ -1973,7 +2013,7 @@ el.backupMake.addEventListener('click', async () => {
   setBackupBusy(true);
   try {
     await flushOpen();
-    const { blob, count, missing } = await makeBackup(store, {
+    const { blob, count, missing, record } = await makeBackup(store, {
       progress: (n, all) => { el.backupNote.textContent = `控えを作っています… ${n} / ${all} 本`; },
     });
     if (!count) {
@@ -1981,6 +2021,7 @@ el.backupMake.addEventListener('click', async () => {
       return;
     }
     backupFile = new File([blob], backupName(), { type: 'application/zip' });
+    backupRecord = record;
     el.backupSave.hidden = false;
     const size = Math.max(1, Math.round(blob.size / 1048576));
     el.backupNote.textContent = `できました（${count} 本・${size} MB）。「保存する」を押してください${missing.length ? `／読めなかった PDF：${named(missing)}` : ''}`;
@@ -1992,7 +2033,10 @@ el.backupMake.addEventListener('click', async () => {
 });
 
 el.backupSave.addEventListener('click', async () => {
-  if (backupFile && await giveFile(backupFile)) el.backupNote.textContent = '控えを渡しました。保存先にファイルがあるか、確かめてください';
+  const record = backupRecord;
+  if (!backupFile || !(await giveFile(backupFile))) return;
+  noteBackup(record); // 日付を覚えるのは、ファイルを渡せたときだけ（作っただけ・共有の画面を閉じただけでは、覚えない）
+  el.backupNote.textContent = '控えを渡しました。保存先にファイルがあるか、確かめてください';
 });
 
 function restoredText(r) {
@@ -2021,9 +2065,13 @@ el.backupFile.addEventListener('change', async () => {
       return;
     }
     await flushOpen();
+    const wasEmpty = !(await store.list()).length;
     const result = await restoreBackup(store, file, backup, {
       progress: (n, all) => { el.backupNote.textContent = `控えから戻しています… ${n} / ${all} 本`; },
     });
+    // 空の本棚（消えた後・ほかの端末）に全部戻せたときは、中身がこの控えと同じなので、これを最後の控えとして覚える
+    const { record } = backup;
+    if (wasEmpty && record && !result.failed.length && record.made > (lastBackup()?.made ?? 0)) noteBackup(record);
     await loadSets();
     // いま開いている PDF に書き込みなどを足したときは、開き直して見せる
     if (state.meta && result.touched.includes(state.meta.id)) await openFromShelf(state.meta.id, { playing: state.playing });

@@ -154,7 +154,7 @@ export function backupName(date = new Date()) {
 
 // 本棚の全部を、控えにする。
 // source：{ list(), bytesOf(id), notesOf(id), sets() }（src/pdf-store.js と同じ形）。progress(何本目, 全部の本数)
-// 返り値：{ blob, count, missing（読めなかった PDF の名前）}
+// 返り値：{ blob, count, missing（読めなかった PDF の名前）, record（控えの覚え。recordOf）}
 export async function makeBackup(source, { date = new Date(), progress = () => {} } = {}) {
   const zip = zipWriter(date);
   const items = [];
@@ -173,10 +173,10 @@ export async function makeBackup(source, { date = new Date(), progress = () => {
   }
   const manifest = { format: FORMAT, version: VERSION, made: date.getTime(), items, sets: await source.sets() };
   zip.add(MANIFEST, new TextEncoder().encode(JSON.stringify(manifest)));
-  return { blob: zip.finish(), count: items.length, missing };
+  return { blob: zip.finish(), count: items.length, missing, record: recordOf(manifest.made, items) };
 }
 
-// 控えを開く。返り値：{ index, items, sets } か { error: 'not-backup'・'newer' }
+// 控えを開く。返り値：{ index, items, sets, record（作った日が読めなければ null）} か { error: 'not-backup'・'newer' }
 export async function openBackup(blob) {
   const index = await readIndex(blob).catch(() => null);
   const bytes = index ? await readEntry(blob, index.get(MANIFEST)).catch(() => null) : null;
@@ -189,7 +189,58 @@ export async function openBackup(blob) {
   if (!raw || raw.format !== FORMAT || !Array.isArray(raw.items)) return { error: 'not-backup' };
   if (!(raw.version <= VERSION)) return { error: 'newer' };
   const items = raw.items.filter((m) => m && Number.isInteger(m.id) && typeof m.name === 'string' && typeof m.file === 'string' && Number.isFinite(m.size));
-  return { index, items, sets: cleanSets(raw.sets, items.map((m) => m.id)) };
+  return { index, items, sets: cleanSets(raw.sets, items.map((m) => m.id)), record: cleanRecord(recordOf(raw.made, items)) };
+}
+
+// ---------------------------------------------------------------- 控えの覚え（最後に作った日）と、本棚に出す知らせ
+
+export const REMIND_DAYS = 30; // 控えを作ってから、これだけたったら、作り直しを勧める
+
+// 同じ PDF かどうかは、名前と大きさで見る（本棚・戻すときと同じ決まり）
+const keyOf = (meta) => `${meta.size}|${meta.name}`;
+
+// 控えの覚え：{ made（作った時刻）, keys（控えに入っている PDF）}
+export function recordOf(made, items) {
+  return { made, keys: items.map(keyOf) };
+}
+
+// 端末に覚えておいたものを、決まった形に直す（読めなければ null）
+export function cleanRecord(raw) {
+  if (!raw || !Number.isFinite(raw.made) || raw.made <= 0 || !Array.isArray(raw.keys)) return null;
+  return { made: raw.made, keys: raw.keys.filter((key) => typeof key === 'string') };
+}
+
+// 何日前か（時刻でなく、日付で数える）
+function daysSince(made, now) {
+  const day = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.max(0, Math.round((day(now) - day(new Date(made))) / 86400000));
+}
+
+// 本棚に出す、控えの1行。返り値：{ text, due（控えを勧めるとき true）}
+export function backupLine(record, shelf, now = new Date()) {
+  if (!record) {
+    if (!shelf.length) return { text: '', due: false };
+    return { text: '控えを作った記録は、まだありません。下の「控えを作る・戻す」で作っておくと、消えても戻せます。', due: true };
+  }
+  const made = new Date(record.made);
+  const days = daysSince(record.made, now);
+  const ago = days === 0 ? '今日' : days === 1 ? '昨日' : `${days}日前`;
+  const keys = new Set(record.keys);
+  const left = shelf.filter((meta) => !keys.has(keyOf(meta))).length;
+  const due = left > 0 || (shelf.length > 0 && days >= REMIND_DAYS);
+  return {
+    text: `控えを最後に作った日：${made.getFullYear()}年${made.getMonth() + 1}月${made.getDate()}日（${ago}）${left ? `。控えに入っていない PDF が ${left} 本あります` : ''}${due ? '。作り直しをおすすめします' : ''}`,
+    due,
+  };
+}
+
+// 保存したものが、いつ消えるかの1文。
+// Safari（iPad・iPhone のブラウザは全部）は、7日さわらないサイトの保存を消す（https://webkit.org/tracking-prevention/）。
+// ホーム画面に置いて開いたときは、その決まりの外。ほかのサイトの枠の中では、もっと早く消えることがある
+export function lossText({ apple = false, standalone = false, framed = false } = {}) {
+  if (!apple || (standalone && !framed)) return 'ブラウザのデータを消すと、本棚も空になります';
+  if (framed) return 'ブラウザのデータを消したときのほか、7日使わないだけでも、本棚と書き込みが消えることがあります。このタブの中の本棚は、もっと早く消えることもあります';
+  return 'ブラウザのデータを消したときのほか、7日使わないだけでも、本棚と書き込みが消えることがあります';
 }
 
 // ---------------------------------------------------------------- 戻す（本棚にあるものは、消さない・書き換えない）
