@@ -218,6 +218,7 @@ const state = {
   restored: null, // ページを開いたときに、本棚から自動で開いた楽譜の id
   shelf: [], // 最後に読んだ、本棚の一覧
   pendingPosition: null, // 切り替えの後に戻す位置 { barIndex, fraction, wasPlaying }
+  placed: false, // いまの楽譜に、くり返しの範囲と位置を付け終えた
   currentBar: 0, // いまいる小節（0 始まり）。「ここから」「ここまで」で使う
   mutedParts: new Set(), // 鳴らさないパートの名前（楽譜を切り替えても、同じ名前のパートは鳴らさないまま）
 };
@@ -523,6 +524,11 @@ function capturePosition() {
   };
 }
 
+/** 開き直した後に戻す位置。まだ開き終わっていないとき（続けて押したとき）は、待っている位置をそのまま使う */
+function positionToKeep() {
+  return state.playerReady ? capturePosition() : state.pendingPosition;
+}
+
 /** 覚えた位置を、いまの楽譜の tick にする（小節が足りなければ最後の小節） */
 function tickForPosition(pos) {
   const bars = state.score.masterBars;
@@ -564,6 +570,7 @@ async function open(value, keep = null) {
     const result = await readScore(value);
     if (token !== state.loadToken) return;
     state.score = result.score;
+    state.placed = false;
     el.capo.textContent = capoText(result.transpose);
     refreshTranspose();
     state.title = result.score.title || nameFor(value);
@@ -595,6 +602,7 @@ async function open(value, keep = null) {
   } catch (e) {
     if (token !== state.loadToken) return;
     console.error(e);
+    state.pendingPosition = null; // 読めなかった楽譜の後に開く楽譜へ、位置を持ち越さない
     el.capo.textContent = '';
     refreshTranspose();
     showError(`この楽譜は読めませんでした：${e && e.message ? e.message : e}`);
@@ -629,8 +637,7 @@ function setTranspose(n) {
   state.cache.delete(id);
   refreshTranspose();
   if (entry.shelfId != null) store.setSemitones(entry.shelfId, next).catch(() => {});
-  // 続けて押したときは、まだ開き終わっていないので、待っている位置をそのまま使う
-  const keep = (state.playerReady ? capturePosition() : state.pendingPosition) ?? { barIndex: state.currentBar, fraction: 0, wasPlaying: false };
+  const keep = positionToKeep() ?? { barIndex: state.currentBar, fraction: 0, wasPlaying: false };
   open(id, keep);
 }
 
@@ -680,7 +687,7 @@ function switchToSlot(name) {
   }
   setActiveSlot(name);
   if (value === el.scores.value && state.score) return;
-  const keep = capturePosition();
+  const keep = positionToKeep();
   el.scores.value = value;
   open(value, keep);
 }
@@ -1261,13 +1268,19 @@ api.soundFontLoaded.on(() => {
   if (state.scoreStatus) setStatus(state.scoreStatus);
 });
 function onReady() {
-  state.playerReady = true;
   state.readyScore = api.score;
   state.soundFontLoaded = true;
+  // 次の楽譜を読んでいる間に、前の楽譜の知らせが遅れて届くことがある。ここで進むと、戻す位置を使い切ってしまう
+  if (!state.score) return;
+  state.playerReady = true;
   if (state.scoreStatus) setStatus(state.scoreStatus);
   refreshButtons();
   applyPlayerSettings();
   applyParts();
+  // alphaTab 1.8.4 は、1回の読み込みで playerReady を4回届ける。範囲を入れるたびに、再生側は範囲の頭へ移るので、
+  // 範囲と位置を付けるのは1回目だけにする（読み込みの頼みは4回とも先に送ってあるので、1回目に付けても消えない）
+  if (state.placed) return;
+  state.placed = true;
   if (el.loop.checked) applyLoop();
   const keep = state.pendingPosition;
   state.pendingPosition = null;
